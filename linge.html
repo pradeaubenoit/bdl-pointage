@@ -200,7 +200,7 @@
   <div id="etat">Chargement du catalogue…</div>
   <div id="zone"></div>
 </main>
-<div id="barre"><button id="termine" onclick="basculerTermine()">✓ Marquer ma partie terminée</button><button id="valider" onclick="valider()">Valider</button></div>
+<div id="barre"><button id="changerJour" onclick="if(clientCourant)changerJourClient(clientCourant, jourCourant())" style="background:#EEEAF7;color:#6B4FA8">📅 Changer le jour</button><button id="termine" onclick="basculerTermine()">✓ Marquer ma partie terminée</button><button id="valider" onclick="valider()">Valider</button></div>
 <div id="toast"></div>
 <div id="fondMsg"><div id="panneauMsg">
   <h2>⚠ Message du bureau</h2>
@@ -1840,16 +1840,18 @@ async function changerJourClient(c, cibleActuelle) {
   const jj = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7);
   const txtG = g => g.l.map(s => s.article + ' ' + s.quantite).join(', ');
   const auj = isoLocal(new Date()), jours = [];
-  if (cibleActuelle !== auj) jours.push(auj);
   const d0 = dateDe(auj);
-  for (let i = 1; jours.length < 7 && i <= 12; i++) { const d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i, 12); const iso = isoLocal(d); if (d.getDay() !== 0 && iso !== cibleActuelle && jours.indexOf(iso) < 0) jours.push(iso); }
+  // jours passés récents (hier, avant-hier…) : rattraper un bon mal daté — le code responsable est déjà exigé plus bas
+  for (let i = -5; i <= -1; i++) { const d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i, 12); const iso = isoLocal(d); if (d.getDay() !== 0 && iso !== cibleActuelle && jours.indexOf(iso) < 0) jours.push(iso); }
+  if (cibleActuelle !== auj) jours.push(auj);
+  for (let i = 1; jours.length < 11 && i <= 12; i++) { const d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i, 12); const iso = isoLocal(d); if (d.getDay() !== 0 && iso !== cibleActuelle && jours.indexOf(iso) < 0) jours.push(iso); }
   const bt = 'width:100%;margin-top:8px;font-size:17px;padding:12px;border-radius:12px;font-weight:700;';
   f.innerHTML = '<div style="background:#fff;border-radius:18px;padding:18px 20px;width:100%;max-width:520px;max-height:90vh;overflow:auto">' +
     '<div style="font-size:22px;font-weight:800">📅 Changer le jour — ' + rollEsc(c.client) + '</div>' +
     '<div style="color:#555;margin:4px 0 10px">Actuellement livré le <b>' + rollEsc(libelleJour(cibleActuelle)) + '</b>. Tout ce linge partira sur le jour que vous choisissez.</div>' +
     groupes.map(g => '<div style="border:1px solid #dde2e7;border-radius:10px;padding:8px 10px;margin-top:6px;font-size:15px"><b>saisi le ' + jj(g.le) + ' à ' + rollEsc(g.heure) + '</b><br><span style="color:#555">' + rollEsc(txtG(g)) + '</span></div>').join('') +
     '<div style="font-weight:700;margin-top:12px">Livrer plutôt le :</div>' +
-    jours.map(j => '<button data-j="' + j + '" style="' + bt + 'border:2px solid #6B4FA8;color:#6B4FA8;background:#fff">' + rollEsc(libelleJour(j)) + (j === auj ? ' (aujourd\'hui)' : '') + '</button>').join('') +
+    jours.map(j => '<button data-j="' + j + '" style="' + bt + 'border:2px solid #6B4FA8;color:#6B4FA8;background:#fff">' + rollEsc(libelleJour(j)) + (j === auj ? ' (aujourd\'hui)' : (j < auj ? ' 🔒 (jour passé)' : '')) + '</button>').join('') +
     '<button id="cjX" style="' + bt + 'border:2px solid #999;background:#fff">Annuler</button></div>';
   document.getElementById('cjX').onclick = () => { f.style.display = 'none'; };
   f.querySelectorAll('[data-j]').forEach(b => b.onclick = async () => {
