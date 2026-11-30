@@ -459,7 +459,7 @@ function deEmploye(b){return !!b.demandeur&&!memePers(b.demandeur,NOM)&&!PERS.so
 function ligneBon(b){
   var e=EQID[b.equipement_id];
   return '<a class="ligne" href="#bon/'+b.id+'"><div class="g"><div class="t">'+numBT(b.numero)+' · '+esc(b.titre)+'</div><div class="s">'+
-    esc(e?chemin(e):'— sans machine —')+' · '+esc(b.type)+' · '+fmtDH(b.cree_le)+(b.intervenant?' · '+esc(b.intervenant):'')+(deEmploye(b)?' · <b style="color:var(--bleu)">📱 demandé par '+esc(b.demandeur)+'</b>':'')+(b.prevu_le&&b.statut!=='Terminé'&&b.assigne_a?' · 👷 '+esc(b.assigne_a):'')+'</div></div>'+badgePrio(b.priorite,b.machine_arretee&&b.statut!=='Terminé')+
+    esc(e?chemin(e):'— sans machine —')+((b.equipements&&b.equipements.length>1)?' <span class="badge b-bleu">+'+(b.equipements.length-1)+' machine'+((b.equipements.length-1)>1?'s':'')+'</span>':'')+' · '+esc(b.type)+' · '+fmtDH(b.cree_le)+(b.intervenant?' · '+esc(b.intervenant):'')+(deEmploye(b)?' · <b style="color:var(--bleu)">📱 demandé par '+esc(b.demandeur)+'</b>':'')+(b.prevu_le&&b.statut!=='Terminé'&&b.assigne_a?' · 👷 '+esc(b.assigne_a):'')+'</div></div>'+badgePrio(b.priorite,b.machine_arretee&&b.statut!=='Terminé')+
     // v9.28 - un bon « Demandé » qui a un jour prévu s'affiche « 📅 Planifié le … » (en retard : orange)
     (b.statut==='Demandé'&&b.prevu_le?'<span class="badge '+(b.prevu_le<auj()?'b-orange':'b-plan')+'">📅 '+(b.prevu_le<auj()?'Prévu le ':'Planifié ')+fmtD(b.prevu_le)+'</span>':badgeStatut(b.statut))+'</a>';
 }
@@ -718,6 +718,7 @@ VUES.bon=async function(id,extra){
   var msgs=await q(sb.from('gmao_messages').select('*').eq('intervention_id',id).order('cree_le'));
   var mvts=await q(sb.from('gmao_mouvements').select('*').eq('intervention_id',id).order('cree_le'));
   var e=EQID[b.equipement_id], tp=tempsPasse(msgs), prevu=+b.temps_prevu_min||0, fini=b.statut==='Terminé';
+  var grp=(b.equipements&&b.equipements.length>1)?b.equipements.map(function(gid){return EQID[gid];}).filter(Boolean):null;
   var cmds=[],suites=[],parent=null;
   if(V8){try{
     cmds=await q(sb.from('gmao_commandes').select('*').eq('bon_origine',id));
@@ -734,7 +735,8 @@ VUES.bon=async function(id,extra){
   var html='<div class="chemin"><a href="#bons">← Bons de travail</a></div>'+
     '<h1 class="titre">'+numBT(b.numero)+' · '+esc(b.titre)+'</h1>'+
     '<div class="carte"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">'+badgeStatut(b.statut)+(b.valide_le?'<span class="badge b-vert">✔ validé</span>':'')+badgePrio(b.priorite,b.machine_arretee&&!fini)+'<span class="badge">'+esc(b.type)+'</span><span class="etiq">demandé par '+esc(b.demandeur||'?')+' le '+fmtDH(b.cree_le)+'</span></div>'+
-    (e?'<div><b>Machine :</b> <a href="#eq/'+e.id+'">'+esc(chemin(e))+'</a> <span class="etiq">'+esc(e.code)+'</span>'+(fini?'':' <button class="btn l sm" id="bChMach">changer de machine</button>')+'</div>':'<div><b>Machine :</b> — <button class="btn l sm" id="bChMach">choisir</button></div>')+
+    (grp?'<div><b>Machines ('+grp.length+') :</b><div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:6px">'+grp.map(function(m){return '<a href="#eq/'+m.id+'" style="padding:2px 8px;border-radius:6px;background:var(--bleu2)">'+esc(m.nom)+' <span class="etiq">'+esc(m.code)+'</span></a>';}).join('')+'</div></div>':
+     e?'<div><b>Machine :</b> <a href="#eq/'+e.id+'">'+esc(chemin(e))+'</a> <span class="etiq">'+esc(e.code)+'</span>'+(fini?'':' <button class="btn l sm" id="bChMach">changer de machine</button>')+'</div>':'<div><b>Machine :</b> — <button class="btn l sm" id="bChMach">choisir</button></div>')+
     (parent?'<div style="margin-top:4px">↩ Suite de <a href="#bon/'+parent.id+'">'+numBT(parent.numero)+' · '+esc(parent.titre)+'</a></div>':'')+
     (suites.length?'<div style="margin-top:4px">➡ Suite prévue : '+suites.map(function(x){return '<a href="#bon/'+x.id+'">'+numBT(x.numero)+'</a> '+badgeStatut(x.statut);}).join(' ')+'</div>':'')+
     // v9.17 - La pièce attendue est visible sur le bon (désignation, réf., fournisseur, état de la commande)
@@ -965,9 +967,9 @@ async function logSys(id,t){try{await q(sb.from('gmao_messages').insert({interve
 async function nouveauBon(extra){
   var pre={},prev=null;
   (extra||'').split('&').forEach(function(kv){var p=kv.split('=');if(p[0])pre[p[0]]=decodeURIComponent(p[1]||'');});
-  var eqSel=pre.eq?EQID[pre.eq]:null;
+  var eqs=pre.eq&&EQID[pre.eq]?[EQID[pre.eq]]:[];
   $('main').innerHTML='<div class="chemin"><a href="#bons">← Bons de travail</a></div><h1 class="titre">⚠ Nouveau bon de travail</h1><div class="carte">'+
-    '<label>Machine concernée</label><div id="nbEq" class="ligne" style="cursor:pointer;border:1px solid var(--ligne);border-radius:8px"></div>'+
+    '<label>Machines concernées</label><div id="nbEqList"></div><button class="btn" id="nbEqAdd" style="margin-top:6px">➕ Ajouter une machine</button>'+
     '<label>Que se passe-t-il ? (titre court)</label><input id="nbT" placeholder="ex. Fuite d\'eau, bruit moteur, courroie cassée…">'+
     '<label>Détails</label><textarea id="nbD" placeholder="Ce que tu as constaté, depuis quand, ce que tu as déjà essayé…"></textarea>'+
     '<div class="grille"><div><label>Type</label><select id="nbTy"><option>Curatif</option><option>Préventif</option><option>Amélioration</option><option>Sécurité</option><option>Bâtiment</option><option>Contrat</option></select></div>'+
@@ -975,19 +977,27 @@ async function nouveauBon(extra){
     '<label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--txt)"><input type="checkbox" id="nbA" style="width:auto"> ⛔ La machine est arrêtée</label>'+
     '<label>Photo (facultatif)</label><button class="btn" id="nbPh">📷 Ajouter une photo</button>'+
     '<div class="actions"><button class="btn" onclick="history.back()">Annuler</button><button class="btn r" id="nbOk">Créer le bon</button></div></div>';
-  function maj(){$('nbEq').innerHTML=eqSel?renduEq(eqSel)+'<span class="etiq">changer</span>':'<div class="g vide">Toucher pour choisir la machine…</div>';
-    var c=eqSel?contratDe(eqSel):null, z=$('nbCtr');
-    if(!z){z=document.createElement('div');z.id='nbCtr';$('nbEq').parentNode.insertBefore(z,$('nbEq').parentNode.firstChild);}
-    z.innerHTML=c?'<div class="carte" style="background:var(--bleu2);margin:0 0 10px"><b>🛡 Machine sous contrat de maintenance : '+esc(c.p.nom)+'</b>'+(c.p.contact?' · '+esc(c.p.contact):'')+'<div class="actions" style="justify-content:flex-start">'+boutonsContact(c.p)+'</div></div>':'';}
-  maj();$('nbEq').onclick=async function(){var x=await choisirEq();if(x){eqSel=x;maj();}};
+  function maj(){
+    $('nbEqList').innerHTML=eqs.length?eqs.map(function(e,i){return '<div class="ligne" style="border:1px solid var(--ligne);border-radius:8px;margin-bottom:6px"><div class="g" style="cursor:pointer" data-chg="'+i+'">'+renduEq(e)+(i===0&&eqs.length>1?' <span class="etiq">principale</span>':'')+'</div><span class="etiq" data-del="'+i+'" style="cursor:pointer;color:var(--rouge)">retirer ×</span></div>';}).join(''):'<div class="g vide" style="border:1px solid var(--ligne);border-radius:8px;padding:10px">Aucune machine — touche « ➕ Ajouter une machine »</div>';
+    var c=(eqs.length===1)?contratDe(eqs[0]):null, z=$('nbCtr');
+    if(!z){z=document.createElement('div');z.id='nbCtr';$('nbEqList').parentNode.insertBefore(z,$('nbEqList').parentNode.firstChild);}
+    z.innerHTML=c?'<div class="carte" style="background:var(--bleu2);margin:0 0 10px"><b>🛡 Machine sous contrat de maintenance : '+esc(c.p.nom)+'</b>'+(c.p.contact?' · '+esc(c.p.contact):'')+'<div class="actions" style="justify-content:flex-start">'+boutonsContact(c.p)+'</div></div>':'';
+    $('nbEqList').querySelectorAll('[data-del]').forEach(function(x){x.onclick=function(ev){ev.stopPropagation();eqs.splice(+x.getAttribute('data-del'),1);maj();};});
+    $('nbEqList').querySelectorAll('[data-chg]').forEach(function(x){x.onclick=async function(){var i=+x.getAttribute('data-chg');var y=await choisirEq('Remplacer la machine');if(y){eqs[i]=y;maj();}};});
+  }
+  maj();
+  $('nbEqAdd').onclick=async function(){var x=await choisirEq('Ajouter une machine');if(x&&!eqs.some(function(e){return e.id===x.id;}))eqs.push(x);maj();};
   var photo=null;
   $('nbPh').onclick=async function(){var f=await choisirPhoto();if(!f)return;$('nbPh').textContent='⏳ envoi…';try{photo=await envoyerPhoto(f);$('nbPh').textContent='✅ Photo ajoutée';}catch(x){$('nbPh').textContent='📷 Ajouter une photo';erreur(x);}};
   $('nbOk').onclick=async function(){
     var t=val('nbT');if(!t){toast('Donne un titre court');return;}
     $('nbOk').disabled=true;
-    try{if(eqSel&&!(await verifDoublon(eqSel.id,t,true))){$('nbOk').disabled=false;return;}}catch(x){}
+    var premier=eqs[0]||null;
+    try{if(premier&&!(await verifDoublon(premier.id,t,true))){$('nbOk').disabled=false;return;}}catch(x){}
     try{
-      var r=await q(sb.from('gmao_interventions').insert({titre:t,description:val('nbD'),type:$('nbTy').value,priorite:$('nbP').value,machine_arretee:$('nbA').checked,equipement_id:eqSel?eqSel.id:null,demandeur:NOM}).select());
+      var rec={titre:t,description:val('nbD'),type:$('nbTy').value,priorite:$('nbP').value,machine_arretee:$('nbA').checked,equipement_id:premier?premier.id:null,demandeur:NOM};
+      if(eqs.length>1)rec.equipements=eqs.map(function(e){return e.id;});
+      var r=await q(sb.from('gmao_interventions').insert(rec).select());
       if(photo)await q(sb.from('gmao_messages').insert({intervention_id:r[0].id,auteur:NOM,texte:'Photo à la création',photo:photo}));
       aller('bon/'+r[0].id);
     }catch(x){$('nbOk').disabled=false;erreur(x);}
