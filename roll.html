@@ -206,6 +206,23 @@ var LIB={vide:'vidé au tunnel',rempli:'rempli',charge:'chargé',livre:'livré',
 var LINGE_PARTIES={}, LINGE_PARTIES_JOUR='';
 function etatAtelier(client){var e=LINGE_PARTIES[nrm(client)];if(!e)return '';if(e.termine)return 'fini';return (e.parties&&Object.keys(e.parties).length)?'encours':'';}
 async function majPartiesLinge(){var j=jourIso();try{var r=await fetch(LINGE_API+'?action=tableau&mode=jour&periode='+encodeURIComponent(j));var d=await r.json();if(!d||!d.ok||!Array.isArray(d.clients))return;var m={};d.clients.forEach(function(c){m[nrm(c.client)]={termine:!!c.termine,parties:c.parties||{}};});LINGE_PARTIES=m;LINGE_PARTIES_JOUR=j;}catch(e){}}
+// 🚚 Contrôle « bon mal daté » au chargement : clients dont le linge est enregistré pour un AUTRE jour qu'aujourd'hui
+var AUTRE_JOUR={}, AUTRE_JOUR_JOUR='', JUSTIFIE={};
+function jourLib(iso){try{var d=new Date(iso+'T12:00:00');return ['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'][d.getDay()]+' '+iso.slice(8,10)+'/'+iso.slice(5,7);}catch(e){return iso;}}
+async function majAutreJour(){var j=jourIso();try{var r=await fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'livraisonAutreJour',date:j})});var d=await r.json();if(!d||!d.ok||!Array.isArray(d.clients))return;var m={};d.clients.forEach(function(c){m[nrm(c.client)]=c.jour;});AUTRE_JOUR=m;AUTRE_JOUR_JOUR=j;}catch(e){}}
+// Renvoie true si on peut charger (rien d'anormal, déjà signalé, ou le chauffeur confirme), false s'il refuse. Un seul message + un seul e-mail par client.
+async function verifMauvaisJour(client){
+  if(!client)return true;
+  if(AUTRE_JOUR_JOUR!==jourIso())await majAutreJour();
+  var k=nrm(client), jour=AUTRE_JOUR[k];
+  if(!jour)return true;
+  if(JUSTIFIE[k])return true;
+  var ok=confirm('⚠ Le linge de « '+client+' » est enregistré pour '+jourLib(jour)+', PAS aujourd\'hui.\n\nC\'est probablement une erreur de l\'atelier sur le jour du bon.\n\nOK = je le charge aujourd\'hui quand même (le bureau sera prévenu).\nAnnuler = je ne le charge pas.');
+  if(!ok)return false;
+  JUSTIFIE[k]=1;
+  try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'alerteMauvaisJour',chauffeur:MOI?MOI.nom:'?',client:client,jourPrevu:jour})}).catch(function(){});}catch(e){}
+  return true;
+}
 
 // Liste des clients : catalogue de BdL Linge (gardé sur le téléphone pour marcher sans réseau)
 fetch(LINGE_API+'?action=catalogue').then(function(r){return r.json();}).then(function(d){
@@ -573,6 +590,7 @@ function dejaFait(etape,client){
 }
 async function scan(etape,client,note){
   if(!dejaFait(etape,client))return;
+  if(etape==='charge'&&INFO&&INFO.client){ if(!(await verifMauvaisJour(INFO.client)))return; }   // bon enregistré pour un autre jour : on prévient + e-mail
   $('acts').innerHTML='<div class="carte">Envoi…</div>';
   try{
     // Rempli alors qu'il est encore noté sale / en retour / chez le client : on le libère d'abord, avec un incident
@@ -867,6 +885,7 @@ async function finRafale(){if(!RAF||!RAF.ok.length||RAF.fin)return;RAF.fin=true;
   var m=RAF.mode;return chargerListe(RAF.ok.slice(),function(i,n){rafaleAff((m==='vide'?'🌀 Enregistrement… ':'🚚 Chargement… ')+i+' / '+n,'#1f2a35');},m);}
 async function chargerListe(l,prog,mode){var ok=0,ko=[],etape=mode==='vide'?'vide':'charge';
   for(var i=0;i<l.length;i++){prog(i+1,l.length);
+    if(etape==='charge'&&l[i].c){ if(!(await verifMauvaisJour(l[i].c)))continue; }   // bon pour un autre jour et le chauffeur refuse : on ne charge pas ce chariot
     try{var r=await sb.rpc('roll_scan',{p_numero:l[i].n,p_personne:MOI.id,p_code:MOI.code,p_etape:etape,p_client:null,p_note:l[i].note||null});if(r.error)throw r.error;
       if(!r.data.ok){if(/code/i.test(r.data.error)){fermerScanner();alert('Code incorrect. Retapez votre code.');MOI=null;try{localStorage.removeItem('roll_moi');}catch(e){}return choisirMoi();}throw new Error(r.data.error);}ok++;}catch(e){if(estReseau(e)&&mettreEnAttente(l[i].n,etape,l[i].c||null))ok++;else ko.push(l[i].n);}}
   fermerScanner();fermerNumero();if(ko.length)alert('⚠ Pas enregistrés (réseau ?) : '+ko.join(', ')+'\n\nScannez-les à nouveau.');
