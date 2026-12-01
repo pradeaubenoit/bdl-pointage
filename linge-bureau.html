@@ -626,9 +626,18 @@ function ouvrir(c) {
     const q = tr.insertCell(); q.className = 'q'; q.textContent = c.total;
   }
   if (c.aConfigurer && !c.parent) {
-    const t2 = document.getElementById('pTable'); t2.innerHTML = '';
-    const tr = t2.insertRow(); const td = tr.insertCell(); td.colSpan = 2; td.className = 'vide-liste';
-    td.textContent = 'Nouveau client créé depuis le plan de travail. Renseigne sa fiche Evoliz et ses articles : l\'atelier pourra ensuite saisir.';
+    const t2 = document.getElementById('pTable');
+    if (!c.articles.length) {
+      // Rien de saisi : on n'affiche que l'invitation à renseigner.
+      t2.innerHTML = '';
+      const tr = t2.insertRow(); const td = tr.insertCell(); td.colSpan = 2; td.className = 'vide-liste';
+      td.textContent = 'Nouveau client créé depuis le plan de travail. Renseigne sa fiche Evoliz et ses articles : l\'atelier pourra ensuite saisir.';
+    } else {
+      // Des pièces ont été saisies : on garde le détail visible et on ajoute un bandeau d'avertissement en haut.
+      const tr = t2.insertRow(0); const td = tr.insertCell(); td.colSpan = 2;
+      td.style.cssText = 'background:#fdecea;color:#8a1a12;font-weight:600;padding:10px;text-align:left';
+      td.textContent = '⚠ Nouveau client — à renseigner avant facturation (fiche Evoliz + articles).';
+    }
     const b0 = document.getElementById('pBouton');
     b0.textContent = '⚙ Renseigner ce client'; b0.className = 'btn ok';
     b0.onclick = () => { fermer(); ouvrirConfig(c.client); };
@@ -736,6 +745,70 @@ function ouvrirMessages(client) {
   setTimeout(() => document.getElementById('mbTexte').focus(), 50);
 }
 function fermerMessages() { document.getElementById('fondMsgB').style.display = 'none'; }
+
+/* ---------- Présence d'un client sur le mois ---------- */
+function ouvrirPresence() {
+  const auj = isoJour(new Date());
+  const pv = (document.getElementById('periode') || {}).value || '';
+  document.getElementById('prMois').value = (mode === 'mois' && /^\d{4}-\d\d$/.test(pv)) ? pv : auj.slice(0, 7);
+  document.getElementById('prClient').value = '';
+  document.getElementById('prResultat').innerHTML = '';
+  document.getElementById('fondPresence').style.display = 'flex';
+  remplirCataloguePresence();
+  setTimeout(() => document.getElementById('prClient').focus(), 50);
+}
+function fermerPresence() { document.getElementById('fondPresence').style.display = 'none'; }
+async function remplirCataloguePresence() {
+  const dl = document.getElementById('prClients');
+  if (dl.dataset.pret) return;
+  try {
+    if (!catalogueClients.length) {
+      const rep = await fetch(API_URL + '?action=catalogue');
+      const data = await rep.json();
+      if (data.ok) catalogueClients = data.catalogue.map(c => c.client);
+    }
+    dl.innerHTML = '';
+    catalogueClients.slice().sort((a, b) => a.localeCompare(b, 'fr')).forEach(n => {
+      const o = document.createElement('option'); o.value = n; dl.appendChild(o);
+    });
+    if (catalogueClients.length) dl.dataset.pret = '1';
+  } catch (e) {}
+}
+async function verifierPresence() {
+  const saisi = document.getElementById('prClient').value.trim();
+  const mois = document.getElementById('prMois').value;
+  const res = document.getElementById('prResultat');
+  if (!saisi) { res.innerHTML = '<p class="vide-liste">Tape le nom d\'un client.</p>'; return; }
+  if (!/^\d{4}-\d\d$/.test(mois)) { res.innerHTML = '<p class="vide-liste">Choisis un mois.</p>'; return; }
+  res.innerHTML = '<p class="vide-liste">Recherche…</p>';
+  let data;
+  const cleCache = 'mois|' + mois;
+  try {
+    if (cacheJours[cleCache]) data = cacheJours[cleCache];
+    else {
+      const rep = await fetch(API_URL + '?action=tableau&mode=mois&periode=' + mois);
+      data = await rep.json();
+      if (!data.ok) throw new Error(data.error || 'Réponse invalide');
+      cacheJours[cleCache] = data;
+    }
+  } catch (e) { res.innerHTML = '<p class="vide-liste">Erreur : ' + e.message + '</p>'; return; }
+  const q = sansAccent(saisi), clients = data.clients || [];
+  const c = clients.find(x => sansAccent(x.client) === q) || clients.find(x => sansAccent(x.client).includes(q));
+  const nomMois = new Date(Number(mois.slice(0, 4)), Number(mois.slice(5, 7)) - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  const jours = c ? (c.jours || []).slice().sort((a, b) => a.date.localeCompare(b.date)) : [];
+  if (!jours.length) {
+    const nom = c ? c.client : (catalogueClients.find(n => sansAccent(n) === q) || catalogueClients.find(n => sansAccent(n).includes(q)));
+    res.innerHTML = nom
+      ? '<div class="pr-zero">⚠ <b>' + echapHtml(nom) + '</b> : aucun BL en ' + nomMois + '.<br>À vérifier — client peut-être oublié ce mois-ci.</div>'
+      : '<p class="vide-liste">Aucun client « ' + echapHtml(saisi) + ' » trouvé (vérifie l\'orthographe).</p>';
+    return;
+  }
+  const lignes = jours.map(j => {
+    const jj = j.date.slice(8, 10) + '/' + j.date.slice(5, 7), n = j.total || 0;
+    return '<li>' + jj + ' — ' + n + ' pièce' + (n > 1 ? 's' : '') + (j.pointe ? ' <span style="color:var(--ok)">✓ pointé</span>' : ' <span style="color:#b26a00">à pointer</span>') + '</li>';
+  }).join('');
+  res.innerHTML = '<div class="pr-ok"><b>' + echapHtml(c.client) + '</b> : ' + jours.length + ' BL en ' + nomMois + '</div><ul class="pr-liste">' + lignes + '</ul>';
+}
 function signalerClient() { const c = clientOuvert; fermer(); ouvrirMessages(c ? (c.parent ? c.parent.client : c.client) : ''); }
 async function envoyerMessage() {
   const texte = document.getElementById('mbTexte').value.trim();
