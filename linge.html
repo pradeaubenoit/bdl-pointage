@@ -200,7 +200,7 @@
   <div id="etat">Chargement du catalogue…</div>
   <div id="zone"></div>
 </main>
-<div id="barre"><button id="changerJour" onclick="if(clientCourant)changerJourClient(clientCourant, jourCourant())" style="background:#EEEAF7;color:#6B4FA8">📅 Changer le jour</button><button id="termine" onclick="basculerTermine()">✓ Marquer ma partie terminée</button><button id="valider" onclick="valider()">Valider</button></div>
+<div id="barre"><button id="termine" onclick="basculerTermine()">✓ Marquer ma partie terminée</button><button id="valider" onclick="valider()">Valider</button></div>
 <div id="toast"></div>
 <div id="fondMsg"><div id="panneauMsg">
   <h2>⚠ Message du bureau</h2>
@@ -570,6 +570,11 @@ function afficherArticles(c, garder, filtre) {
   ajout.onclick = nouvelArticle;
   zone.appendChild(ajout);
   zone.appendChild(bCh);
+  var bJour = document.createElement('button');
+  bJour.className = 'ajout-article';
+  bJour.textContent = '📅 Changer le jour';
+  bJour.onclick = () => { if (clientCourant) changerJourClient(clientCourant, jourCourant()); };
+  zone.appendChild(bJour);
   majBouton();  chargerJour();
 }
 
