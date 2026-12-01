@@ -287,6 +287,31 @@ function verifDepart(liste,suite){var i=0;
       if(/^oublié/.test(r))fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'messageEnvoyer',de:'🚚 '+MOI.nom,client:x.c,journee:jourIso(),texte:'🚚 '+MOI.nom+' est parti sans '+x.q.join(', ')+' pour « '+x.c+' » (oublié au quai).'})}).catch(function(){});
       i++;ecran();};}
   ecran();}
+// Le chauffeur quitte un client en laissant un chariot ENCORE marqué dans son camion (non scanné) :
+// on lui demande ce qui s'est passé, on corrige si c'est un oubli de scan, et Benoît est prévenu dans TOUS les cas.
+function departIncomplet(client,liste,suite){var i=0;
+  function ecran(){
+    if(i>=liste.length)return suite();
+    var x=liste[i];
+    $('main').innerHTML='<div class="carte"><div class="alerte" style="font-size:20px;text-align:center">⛔ CHARIOT NON SCANNÉ</div>'+
+      '<div class="num" style="font-size:26px;margin-top:10px">'+esc(x.numero)+'</div>'+
+      '<div style="font-size:18px;margin:6px 0">Encore marqué dans votre camion pour <b>'+esc(client)+'</b>'+(liste.length>1?' ('+(i+1)+'/'+liste.length+')':'')+'.</div>'+
+      '<div style="font-size:18px;font-weight:700;margin:12px 0 4px">Que s\'est-il passé ?</div>'+
+      '<button class="gros r" data-r="depose">😬 Déposé mais pas scanné</button>'+
+      '<button class="gros o" data-r="garde">🔁 Je le garde / je le reprends</button>'+
+      '<button class="gros v" data-r="pasjour">📅 Pas pour ce client aujourd\'hui</button>'+
+      '<div class="s" style="margin-top:8px">Benoît est prévenu dans tous les cas.</div></div>';
+    $('main').onclick=async function(e){var b=e.target.closest('[data-r]');if(!b)return;$('main').onclick=null;
+      var r=b.getAttribute('data-r');
+      var LIBR={depose:'déposé mais pas scanné (corrigé : marqué livré)',garde:'gardé / repris par le chauffeur',pasjour:'pas pour ce client aujourd\'hui'};
+      try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'chariotNonScanne',chauffeur:MOI?MOI.nom:'?',client:client,numero:x.numero,raison:LIBR[r]||r})}).catch(function(){});}catch(e){}
+      try{noterAlerte('depart',client,null,[x.numero],'chariot non scanné : '+(LIBR[r]||r),true);}catch(e){}
+      if(r==='depose'){
+        $('main').innerHTML='<div class="carte">Correction en cours…</div>';
+        try{var rc=await sb.rpc('roll_scan',{p_numero:x.numero,p_personne:MOI.id,p_code:MOI.code,p_etape:'livre',p_client:client,p_note:'livré (corrigé au départ : déposé, pas scanné)'});if(rc.error)throw rc.error;}catch(e){}
+      }
+      i++;ecran();};}
+  ecran();}
 function afficherArret(msg){
   majMoi();
   var A=ARR,cam=A.a_decharger.filter(function(x){return x.etat==='chauffeur';}),quai=A.a_decharger.filter(function(x){return x.etat==='pret'&&pretAuDepart(x);});
@@ -300,10 +325,13 @@ function afficherArret(msg){
     '<div style="margin-top:12px;font-weight:600">➡ Scannez chaque chariot que vous déposez ou reprenez.</div></div>'+
     '<button class="gros g" onclick="chargerArret()">🔄 Actualiser</button><button class="gros r" id="fArr">🏁 Terminer ce client</button>';
   $('main').innerHTML=h;
-  $('fArr').onclick=function(){
-    if(cam.length&&!confirm('⚠ DÉCHARGEMENT INCOMPLET\n\nEncore dans le camion pour '+A.client+' : '+cam.map(function(x){return x.numero;}).join(', ')+'\n\nTerminer quand même ?'))return;
+  function terminerClient(){
     noterArret('depart',A.client);ARRET=null;try{localStorage.removeItem('roll_arret');}catch(e){}majMoi();
     $('main').innerHTML='<div class="carte ok">✓ '+esc(A.client)+' terminé.<div class="s" style="margin-top:6px;color:var(--vert)">Au client suivant, scannez son QR code.</div></div>';
+  }
+  $('fArr').onclick=function(){
+    if(cam.length)return departIncomplet(A.client,cam,terminerClient);   // chariot(s) non scanné(s) : question au chauffeur + e-mail à Benoît
+    terminerClient();
   };
 }
 function demanderNumero(garde){
