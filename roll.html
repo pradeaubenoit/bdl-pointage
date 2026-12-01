@@ -751,6 +751,14 @@ async function ecranChargement(msg,d){
     recap();
   };
 }
+// Filet de sécurité : si, après avoir vidé son camion, le système indique encore des chariots propres NON LIVRÉS à bord
+// (livraison oubliée, ou déchargement non scanné chez le client), Benoît est prévenu par e-mail. Une seule alerte par passage.
+var RESTE_ALERTE=false;
+function alerteResteCamion(propres){
+  if(RESTE_ALERTE||!propres||!propres.length)return;
+  RESTE_ALERTE=true;
+  try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'camionReste',chauffeur:MOI?MOI.nom:'?',restants:propres.map(function(x){return {numero:x.numero,client:x.client||''};})})}).catch(function(){});}catch(e){}
+}
 // Retour à la BdL : tous les chariots repris par ce chauffeur sont déchargés d'un seul coup (sans les scanner un par un)
 async function dechargerTout(){
   if(!MOI)return choisirMoi(dechargerTout);
@@ -767,6 +775,7 @@ async function dechargerTout(){
   if(propres.length)h+='<div class="carte s">Encore dans le camion, <b>pas livrés</b> (linge propre) : '+propres.map(function(x){return esc(x.numero)+(x.client?' ('+esc(x.client)+')':'');}).join(', ')+'. Ils ne sont pas déchargés ici.</div>';
   h+='<button class="gros g" onclick="afficherOuAccueil()">Annuler</button>';
   $('main').innerHTML=h;
+  if(!rep.length)alerteResteCamion(propres);   // rien à décharger mais des chariots propres restent à bord → alerte Benoît
   var maj=function(){var n=document.querySelectorAll('#main input[data-i]:checked').length;if($('dtOk')){$('dtOk').textContent='🏭 Décharger '+(n>1?'les '+n+' chariots':n+' chariot');$('dtOk').disabled=!n;}};
   document.querySelectorAll('#main input[data-i]').forEach(function(x){x.onchange=maj;});
   if($('dtOk'))$('dtOk').onclick=async function(){
@@ -777,6 +786,7 @@ async function dechargerTout(){
         if(r2.error)throw r2.error;if(!r2.data.ok)throw new Error(r2.data.error);ok.push(l[i].numero);}catch(e){ko.push(l[i].numero);if(/code/i.test(String(e.message||e)))break;}}
     if(navigator.vibrate)navigator.vibrate(120);if(ok.length)poserCharge(true);
     if(ok.length)fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'camionVide',chauffeur:MOI.nom,nb:ok.length,numeros:ok})}).catch(function(){});   // prévient Benoît par email que le camion a été vidé
+    alerteResteCamion(propres);   // ... et s'il reste des chariots propres non livrés à bord, alerte Benoît
     $('main').innerHTML='<div class="carte ok">✓ '+ok.length+' chariot'+(ok.length>1?'s':'')+' déchargé'+(ok.length>1?'s':'')+' à la BdL (sale)</div>'+
       (ko.length?'<div class="carte alerte">Pas enregistrés (réseau ?) : '+ko.map(esc).join(', ')+'</div><button class="gros" onclick="dechargerTout()">Réessayer</button>':'');
   };
