@@ -114,6 +114,15 @@
   #panneauMsgB .form { padding: 14px 20px; display: grid; gap: 8px; }
   #panneauMsgB textarea { width: 100%; min-height: 80px; font: inherit; padding: 8px; box-sizing: border-box; }
   #panneauMsgB input { font: inherit; padding: 6px 8px; }
+  #fondPresence { display: none; position: fixed; inset: 0; background: rgba(29,43,52,.45); align-items: center; justify-content: center; padding: 20px; z-index: 45; }
+  #panneauPresence { background: var(--carte); border-radius: 14px; width: 100%; max-width: 560px; max-height: 90vh; overflow: auto; }
+  #panneauPresence h2 { margin: 0; padding: 16px 20px; font-size: 20px; border-bottom: 3px solid var(--accent); }
+  #panneauPresence .form { padding: 14px 20px; display: grid; gap: 10px; }
+  #panneauPresence input { font: inherit; padding: 8px 10px; }
+  #prResultat { padding: 0 20px 18px; }
+  #prResultat .pr-ok { font-size: 18px; margin-bottom: 8px; }
+  #prResultat .pr-zero { font-size: 17px; color: #8a1a12; background: #fdecea; border-radius: 10px; padding: 12px 14px; }
+  #prResultat .pr-liste { margin: 6px 0 0; padding-left: 22px; line-height: 1.7; font-size: 16px; }
   .mb { margin: 8px 20px; padding: 10px 12px; border: 1px solid var(--trait); border-radius: 10px; font-size: 14px; }
   .mb .e { font-weight: 700; } .mb .e.nouveau { color: #8a1a12; } .mb .e.corrigé, .mb .e.répondu { color: #2e7d32; }
   .mb .rep { margin-top: 6px; padding: 6px 8px; background: #F2F7F2; border-radius: 6px; }
@@ -205,6 +214,7 @@
   <button class="btn fleche" onclick="decaler(1)">▶</button>
   <button class="btn" onclick="allerAujourdhui()">Aujourd'hui</button>
   <button class="btn" onclick="charger()">Actualiser</button>
+  <button class="btn" onclick="ouvrirPresence()">🔎 Présence client</button>
   <span class="espace"></span>
   <button class="btn" id="diffuser" onclick="diffuser()">Diffuser ce jour</button>
   <button class="btn" onclick="exporterCSV()">Export CSV</button>
@@ -263,6 +273,22 @@
       <div style="color:#6B7A86;font-size:13px">L'atelier verra le message en plein écran sur la tablette et devra le traiter avant de continuer.</div>
     </div>
     <div id="mbListe"></div>
+  </div>
+</div>
+
+<div id="fondPresence" onclick="if (event.target === this) fermerPresence()">
+  <div id="panneauPresence">
+    <h2>🔎 Présence d'un client sur le mois</h2>
+    <div class="form">
+      <label>Client <input id="prClient" list="prClients" placeholder="Tape le nom…" style="width:100%" onkeydown="if(event.key==='Enter')verifierPresence()"></label>
+      <datalist id="prClients"></datalist>
+      <label>Mois <input id="prMois" type="month"></label>
+      <div class="actions" style="padding:0">
+        <button class="btn" onclick="fermerPresence()">Fermer</button>
+        <button class="btn ok" onclick="verifierPresence()">Vérifier</button>
+      </div>
+    </div>
+    <div id="prResultat"></div>
   </div>
 </div>
 
