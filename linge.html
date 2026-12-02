@@ -517,12 +517,22 @@ function afficherArticles(c, garder, filtre) {
   majBoutonTermine();
   const zone = document.getElementById('zone');
   zone.className = ''; zone.innerHTML = '';
-  // Nouveau client créé depuis le plan, pas encore configuré par le bureau : pas de saisie possible.
+  // Client sans article (pas encore configuré par le bureau, ou client sans quantité type « Pont au mur »)
   if (!c.articles.length) {
     const avis = document.createElement('p');
     avis.className = 'avis-lecture';
-    avis.textContent = '⏳ Nouveau client en attente de validation par le bureau. La saisie sera possible dès que le bureau aura renseigné ses articles.';
+    avis.textContent = '⏳ Pas d\'articles renseignés par le bureau. Si ce client n\'a pas de quantité à saisir, vous pouvez quand même l\'assigner à un chariot et le clôturer pour le chauffeur :';
     zone.appendChild(avis);
+    const bCh = document.createElement('button');
+    bCh.textContent = '🧺 Mettre dans un chariot';
+    bCh.style.cssText = 'display:block;width:100%;margin:12px 0 0;padding:16px;font-size:19px;font-weight:700;border:0;border-radius:12px;background:#1f2a35;color:#fff';
+    bCh.onclick = () => demanderChariot(c.client, []);
+    zone.appendChild(bCh);
+    const bFin = document.createElement('button');
+    bFin.textContent = '✓ Client terminé (pour le chauffeur)';
+    bFin.style.cssText = 'display:block;width:100%;margin:12px 0 0;padding:16px;font-size:19px;font-weight:700;border:0;border-radius:12px;background:#2e7d32;color:#fff';
+    bFin.onclick = () => clientTermineChauffeur(c);
+    zone.appendChild(bFin);
     document.getElementById('barre').style.display = 'none';
     return;
   }
@@ -647,6 +657,20 @@ async function basculerTermine() {
     partiesFinies[k] = !etaitFini;
     majBoutonTermine();
     toast(etaitFini ? 'Terminé annulé : ' + clientCourant.client : '✓ Partie terminée : ' + clientCourant.client);
+  } catch (e) { toast('Impossible : ' + (e.message || e), true); }
+}
+// Client SANS quantité : le clôturer directement pour le chauffeur (pas d'attente du bureau, rien à facturer)
+async function clientTermineChauffeur(c) {
+  const tab = tabletteCourante() || 'partie haute';
+  if (!confirm('Marquer « ' + c.client + ' » terminé pour le chauffeur ?\n\nLe chauffeur verra « 🌸 Atelier terminé — vous pouvez partir ».\n(Client sans quantité : rien à saisir ni à facturer.)')) return;
+  try {
+    const rep = await fetch(API_URL, { method: 'POST',
+      body: JSON.stringify({ action: 'partieTerminee', date: jourCourant(), client: c.client, tablette: tab }) });
+    const data = await rep.json();
+    if (!data || !data.ok) throw new Error((data && data.error) || 'Refus du serveur');
+    partiesFinies[cleFinie(c.client)] = true;
+    toast('✓ Terminé pour le chauffeur : ' + c.client);
+    afficherClients();
   } catch (e) { toast('Impossible : ' + (e.message || e), true); }
 }
 
