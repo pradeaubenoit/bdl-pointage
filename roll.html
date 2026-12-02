@@ -621,6 +621,18 @@ function laveScanAtelier(client){
   if(!client)return;
   try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'laveScan',date:jourIso(),client:client})}).catch(function(){});}catch(e){}
 }
+// 🧺 Décompte : après un vidage, combien de chariots sales reste-t-il pour ce client ?
+async function afficherResteSale(client){
+  if(!client)return;
+  var box=document.createElement('div');box.className='carte';box.style.cssText='background:#f3eefb;color:#4a2c82;font-size:19px;font-weight:700;text-align:center';
+  box.textContent='🧺 '+client+' — comptage…';
+  var m=$('main');if(m)m.insertBefore(box,m.firstChild);
+  try{var r=await sb.rpc('roll_sales_client',{p_client:client});if(r.error)throw r.error;
+    var n=Number(r.data||0);
+    if(n>0)box.textContent='🧺 Linge sale de '+client+' : reste '+n+' chariot'+(n>1?'s':'')+' à vider';
+    else{box.className='carte ok';box.style.cssText='font-size:19px;font-weight:700;text-align:center';box.textContent='✓ '+client+' : tous les chariots sales sont vidés';}
+  }catch(e){if(box&&box.parentNode)box.parentNode.removeChild(box);}
+}
 async function scan(etape,client,note){
   if(!dejaFait(etape,client))return;
   if(etape==='charge'&&INFO&&INFO.client){ if(!(await verifMauvaisJour(INFO.client)))return; }   // bon enregistré pour un autre jour : on prévient + e-mail
@@ -632,7 +644,8 @@ async function scan(etape,client,note){
     var r=await sb.rpc('roll_scan',{p_numero:INFO.numero,p_personne:MOI.id,p_code:MOI.code,p_etape:etape,p_client:client,p_note:note||null});
     if(r.error)throw r.error;
     // 🌀 Chariot SALE vidé au tunnel → on crée l'étiquette du client à l'atelier (sans dépendre du bouton « fait » du plan de travail)
-    if(etape==='vide'&&INFO&&INFO.client&&(INFO.etat==='sale'||INFO.etat==='retour'||INFO.etat==='client'))laveScanAtelier(INFO.client);
+    var videClient=(etape==='vide'&&INFO&&INFO.client&&(INFO.etat==='sale'||INFO.etat==='retour'||INFO.etat==='client'))?INFO.client:null;
+    if(videClient)laveScanAtelier(videClient);
     if(!r.data.ok){if(/code/i.test(r.data.error)){alert('Code incorrect. Retapez votre code.');MOI=null;try{localStorage.removeItem('roll_moi');}catch(e){}majMoi();return choisirMoi();}throw new Error(r.data.error);}
     var i2=await sb.rpc('roll_info',{p_numero:INFO.numero});if(!i2.error&&i2.data&&i2.data.ok)INFO=i2.data;
     if(navigator.vibrate)navigator.vibrate(120);
@@ -644,6 +657,7 @@ async function scan(etape,client,note){
       if(!cm.error&&cm.data&&cm.data.ok&&CHG!==null&&aRole('chauffeur')&&!aRole('bureau')){numero='';history.replaceState(null,'','?');return ecranChargement('✓ '+esc(INFO.numero)+' chargé ('+esc(INFO.client||'')+')',cm.data);}
       if(!cm.error&&cm.data&&cm.data.ok){var ic=INFO.client?await infoChargement(INFO.client,true):'';return afficher('✓ '+esc(INFO.numero)+' chargé'+ic+resumeCamion(cm.data));}}catch(x){}}
     afficher('✓ '+esc(INFO.numero)+' '+esc(LIB[etape]||etape)+(client?' · '+esc(client):'')+'<div class="s" style="margin-top:6px;color:var(--vert)">Scannez le roll suivant.</div>');
+    if(videClient)afficherResteSale(videClient);
   }catch(e){
     if(estReseau(e)&&['livre','repris','charge','rentre'].indexOf(etape)>=0&&INFO&&INFO.numero){mettreEnAttente(INFO.numero,etape,client||(etape==='livre'||etape==='repris'?(ARRET&&ARRET.client)||INFO.client:null));
       $('acts').innerHTML='<div class="carte ok">✓ '+esc(INFO.numero)+' '+esc(LIB[etape]||etape)+'<div class="s" style="margin-top:6px">📶 Pas de réseau : gardé dans le téléphone ('+scansAtt().length+' en attente), envoyé tout seul plus tard.</div></div>';return;}
