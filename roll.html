@@ -387,6 +387,7 @@ function afficher(msg){
   h+='<div class="carte"><div class="num">'+esc(I.numero)+'</div><span class="etat e-'+esc(I.etat)+'">'+esc(ETATS[I.etat]||I.etat)+'</span>'+
     (I.client?'<div class="client">'+esc(I.client)+'</div>':'')+(function(){var r=rempliCycle(I.derniers);if(I.etat==='retour'||I.etat==='sale')return '<div style="margin-top:6px;font-size:16px;color:#6b2fa3;font-weight:600">🧺 Linge sale'+(I.client?' de '+esc(I.client):'')+'</div>';   // repris chez le client : plus le contenu propre
     return r&&r.note&&(I.etat==='pret'||I.etat==='chauffeur'||I.etat==='client')?'<div style="margin-top:6px;font-size:16px;color:var(--bleu);font-weight:600">📦 '+esc(r.note)+'</div>':'';})()+
+    '<div id="nbSale"></div>'+
     '<div class="s" style="margin-top:6px">Dernier scan : '+(I.personne?esc(I.personne)+' · ':'')+fmtQ(I.maj_le)+'</div></div>';
   if(CHG&&I.client&&nrm(I.client)!==nrm(CHG)&&I.etat==='pret')h+='<div class="carte alerte" style="text-align:center">⚠ Ce chariot est pour « '+esc(I.client)+' »,<br>pas pour « '+esc(CHG)+' » que vous chargez.</div>';
   if(CHG!==null&&MOI&&aRole('chauffeur'))h+='<button class="gros g" onclick="ecranChargement()">🚚 Retour au chargement'+(CHG?' de '+esc(CHG):'')+'</button>';
@@ -394,6 +395,7 @@ function afficher(msg){
   if(I.derniers&&I.derniers.length)h+='<div class="carte hist"><b>Derniers passages</b>'+I.derniers.map(function(d){return '<div>'+fmtQ(d.quand)+' · '+esc(LIB[d.etape]||d.etape)+(d.client?' · '+esc(d.client):'')+' · '+esc(d.personne||'')+(d.note?(d.etape==='rempli'?'<div style="color:var(--bleu);font-weight:600">📦 '+esc(d.note)+'</div>':'<div style="color:var(--doux);font-style:italic">📝 '+esc(d.note)+'</div>'):'')+'</div>';}).join('')+'</div>';
   $('main').innerHTML=h;
   actions();
+  if(I.client&&(I.etat==='sale'||I.etat==='retour'||I.etat==='client'))afficherNbSale(I.client,I.numero);
   majHS(I);
   if(MOI&&aRole('chauffeur')&&!ARRET&&I.client&&(I.etat==='pret'||I.etat==='chauffeur'))infoChargement(I.client).then(function(x){if($('chg'))$('chg').innerHTML=x;});
 }
@@ -621,16 +623,27 @@ function laveScanAtelier(client){
   if(!client)return;
   try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'laveScan',date:jourIso(),client:client})}).catch(function(){});}catch(e){}
 }
-// 🧺 Décompte : après un vidage, combien de chariots sales reste-t-il pour ce client ?
+// 🧺 Compte des chariots vidés par client pendant la session (pour afficher « X sur total »)
+var VIDES_CLIENT={};
+// Dès le SCAN d'un chariot sale : combien de chariots sales ce client a-t-il en tout ?
+async function afficherNbSale(client,numero){
+  if(!client)return;
+  try{var r=await sb.rpc('roll_sales_client',{p_client:client});if(r.error)throw r.error;
+    if(!INFO||INFO.numero!==numero||!$('nbSale'))return;   // le chariot a changé entre-temps
+    var reste=Number(r.data||0), vides=VIDES_CLIENT[nrm(client)]||0, total=reste+vides;
+    if(total>0)$('nbSale').innerHTML='<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#f3eefb;color:#4a2c82;font-weight:700;font-size:17px;text-align:center">🧺 Linge sale de '+esc(client)+' : '+total+' chariot'+(total>1?'s':'')+' sale'+(total>1?'s':'')+(vides>0?' ('+vides+' déjà vidé'+(vides>1?'s':'')+', reste '+reste+')':'')+'</div>';
+  }catch(e){}
+}
+// Après un VIDAGE : progression « X sur total vidé » pour ce client
 async function afficherResteSale(client){
   if(!client)return;
   var box=document.createElement('div');box.className='carte';box.style.cssText='background:#f3eefb;color:#4a2c82;font-size:19px;font-weight:700;text-align:center';
   box.textContent='🧺 '+client+' — comptage…';
   var m=$('main');if(m)m.insertBefore(box,m.firstChild);
   try{var r=await sb.rpc('roll_sales_client',{p_client:client});if(r.error)throw r.error;
-    var n=Number(r.data||0);
-    if(n>0)box.textContent='🧺 Linge sale de '+client+' : reste '+n+' chariot'+(n>1?'s':'')+' à vider';
-    else{box.className='carte ok';box.style.cssText='font-size:19px;font-weight:700;text-align:center';box.textContent='✓ '+client+' : tous les chariots sales sont vidés';}
+    var reste=Number(r.data||0), vides=VIDES_CLIENT[nrm(client)]||0, total=reste+vides;
+    if(reste>0)box.textContent='🧺 Linge sale de '+client+' : '+vides+' chariot'+(vides>1?'s':'')+' sur '+total+' vidé'+(vides>1?'s':'')+' — reste '+reste;
+    else{box.className='carte ok';box.style.cssText='font-size:19px;font-weight:700;text-align:center';box.textContent='✓ '+client+' : les '+total+' chariot'+(total>1?'s':'')+' sale'+(total>1?'s':'')+' sont vidés';}
   }catch(e){if(box&&box.parentNode)box.parentNode.removeChild(box);}
 }
 async function scan(etape,client,note){
@@ -650,7 +663,7 @@ async function scan(etape,client,note){
     if(r.error)throw r.error;
     // 🌀 Chariot SALE vidé au tunnel → on crée l'étiquette du client à l'atelier (sans dépendre du bouton « fait » du plan de travail)
     var videClient=(etape==='vide'&&INFO&&INFO.client&&(INFO.etat==='sale'||INFO.etat==='retour'||INFO.etat==='client'))?INFO.client:null;
-    if(videClient)laveScanAtelier(videClient);
+    if(videClient){laveScanAtelier(videClient);VIDES_CLIENT[nrm(videClient)]=(VIDES_CLIENT[nrm(videClient)]||0)+1;}
     if(!r.data.ok){if(/code/i.test(r.data.error)){alert('Code incorrect. Retapez votre code.');MOI=null;try{localStorage.removeItem('roll_moi');}catch(e){}majMoi();return choisirMoi();}throw new Error(r.data.error);}
     var i2=await sb.rpc('roll_info',{p_numero:INFO.numero});if(!i2.error&&i2.data&&i2.data.ok)INFO=i2.data;
     if(navigator.vibrate)navigator.vibrate(120);
