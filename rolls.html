@@ -43,7 +43,7 @@ input,select{font-size:15px;padding:8px 10px;border:1px solid var(--ligne);borde
 </style>
 </head>
 <body>
-<header class="noprint"><b>🧺 Rolls BdL</b><a href="#liste" id="n-liste">Rolls</a><a href="#clients" id="n-clients">Par client</a><a href="#personnes" id="n-personnes">Personnes</a><a href="#etiquettes" id="n-etiquettes">Étiquettes QR</a><a href="#qrclients" id="n-qrclients">QR clients</a><a href="#tournees" id="n-tournees">Tournées</a><a href="#incidents" id="n-incidents">⚠ Incidents</a><a href="#controle" id="n-controle">🔎 Contrôle chauffeurs</a></header>
+<header class="noprint"><b>🧺 Rolls BdL</b><a href="#liste" id="n-liste">Rolls</a><a href="#clients" id="n-clients">Par client</a><a href="#personnes" id="n-personnes">Personnes</a><a href="#etiquettes" id="n-etiquettes">Étiquettes QR</a><a href="#qrclients" id="n-qrclients">QR clients</a><a href="#tournees" id="n-tournees">Tournées</a><a href="#vidages" id="n-vidages">🌀 Vidages laveur</a><a href="#incidents" id="n-incidents">⚠ Incidents</a><a href="#controle" id="n-controle">🔎 Contrôle chauffeurs</a></header>
 <div id="login" class="carte" style="display:none"><h2>Connexion</h2><div class="s">Même compte que la GMAO.</div><input id="lE" type="email" placeholder="E-mail"><input id="lP" type="password" placeholder="Mot de passe"><button class="btn p" id="lOk">Se connecter</button><div id="lErr" class="s" style="color:var(--rouge)"></div></div>
 <main id="main"></main>
 <script>
@@ -676,6 +676,29 @@ function scansTournee(sc){
       if((t.etape==='rempli'||t.etape==='vide')&&t.personne===s.personne)return false;return true;}return true;});
   return sc.filter(function(s){return s.etape!=='rempli'&&s.etape!=='vide';});
 }
+var jourV=null;
+VUES.vidages=async function(){
+  var p2=function(n){return String(n).padStart(2,'0');},d=new Date();
+  var auj=d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
+  var j=jourV||auj;
+  var rows=await q(sb.rpc('roll_vidages_jour',{p_date:j}));
+  var hm=function(t){var x=new Date(t);return p2(x.getHours())+':'+p2(x.getMinutes());};
+  var idDe={};ROLLS.forEach(function(r){idDe[r.numero]=r.id;});
+  var parLav={};rows.forEach(function(r){var L=r.laveur||'?';parLav[L]=(parLav[L]||0)+1;});
+  var titreJ=new Date(j+'T00:00:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+  var h='<h1>🌀 Vidages du laveur</h1>'+
+    '<div class="carte noprint"><label>Jour : <input id="vJ" type="date" value="'+j+'" max="'+auj+'"></label> &nbsp;<button class="btn" id="vImp">🖨 Imprimer</button></div>'+
+    '<div class="carte"><b>'+rows.length+' vidage'+(rows.length>1?'s':'')+'</b> — '+titreJ+
+      (Object.keys(parLav).length?'<div class="s" style="margin-top:6px">'+Object.keys(parLav).sort().map(function(L){return esc(L)+' : '+parLav[L];}).join(' &nbsp;·&nbsp; ')+'</div>':'')+'</div>';
+  if(!rows.length)h+='<div class="carte">Aucun vidage enregistré ce jour-là.</div>';
+  else h+='<div class="carte"><table><thead><tr><th>Heure</th><th>Chariot</th><th>Client</th><th>Laveur</th></tr></thead><tbody>'+
+    rows.map(function(r){return '<tr'+(idDe[r.numero]?' data-r="'+esc(idDe[r.numero])+'" style="cursor:pointer"':'')+'><td>'+hm(r.heure)+'</td><td><b>'+esc(r.numero)+'</b></td><td>'+esc(r.client||'—')+'</td><td>'+esc(r.laveur||'—')+'</td></tr>';}).join('')+
+    '</tbody></table></div>';
+  $('main').innerHTML=h;
+  if($('vJ'))$('vJ').onchange=function(){jourV=this.value;VUES.vidages();};
+  if($('vImp'))$('vImp').onclick=function(){window.print();};
+  $('main').onclick=function(e){var r=e.target.closest('[data-r]');if(r)historique(r.dataset.r);};
+};
 VUES.tournees=async function(){
   var p2=function(n){return String(n).padStart(2,'0');},d=new Date();
   var auj=d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
