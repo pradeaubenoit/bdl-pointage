@@ -616,6 +616,11 @@ function dejaFait(etape,client){
   alert('✓ DÉJÀ FAIT : ce chariot est déjà « '+(LIB[etape]||etape)+' »'+(I.client&&etape!=='vide'?' ('+I.client+')':'')+' par '+qui+'.\n\nRien à faire.');
   return false;
 }
+// 🌀 Crée l'étiquette d'un client à l'atelier quand le Laveur vide son chariot sale (indépendant du bouton « fait » du plan de travail)
+function laveScanAtelier(client){
+  if(!client)return;
+  try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'laveScan',date:jourIso(),client:client})}).catch(function(){});}catch(e){}
+}
 async function scan(etape,client,note){
   if(!dejaFait(etape,client))return;
   if(etape==='charge'&&INFO&&INFO.client){ if(!(await verifMauvaisJour(INFO.client)))return; }   // bon enregistré pour un autre jour : on prévient + e-mail
@@ -626,6 +631,8 @@ async function scan(etape,client,note){
     if(etape==='rempli'&&INC[INFO.etat]){var r0=await sb.rpc('roll_scan',{p_numero:INFO.numero,p_personne:MOI.id,p_code:MOI.code,p_etape:'vide',p_client:null,p_note:INC[INFO.etat]});if(r0.error)throw r0.error;}
     var r=await sb.rpc('roll_scan',{p_numero:INFO.numero,p_personne:MOI.id,p_code:MOI.code,p_etape:etape,p_client:client,p_note:note||null});
     if(r.error)throw r.error;
+    // 🌀 Chariot SALE vidé au tunnel → on crée l'étiquette du client à l'atelier (sans dépendre du bouton « fait » du plan de travail)
+    if(etape==='vide'&&INFO&&INFO.client&&(INFO.etat==='sale'||INFO.etat==='retour'||INFO.etat==='client'))laveScanAtelier(INFO.client);
     if(!r.data.ok){if(/code/i.test(r.data.error)){alert('Code incorrect. Retapez votre code.');MOI=null;try{localStorage.removeItem('roll_moi');}catch(e){}majMoi();return choisirMoi();}throw new Error(r.data.error);}
     var i2=await sb.rpc('roll_info',{p_numero:INFO.numero});if(!i2.error&&i2.data&&i2.data.ok)INFO=i2.data;
     if(navigator.vibrate)navigator.vibrate(120);
@@ -925,7 +932,7 @@ async function chargerListe(l,prog,mode){var ok=0,ko=[],etape=mode==='vide'?'vid
   for(var i=0;i<l.length;i++){prog(i+1,l.length);
     if(etape==='charge'&&l[i].c){ if(!(await verifMauvaisJour(l[i].c)))continue; }   // bon pour un autre jour et le chauffeur refuse : on ne charge pas ce chariot
     try{var r=await sb.rpc('roll_scan',{p_numero:l[i].n,p_personne:MOI.id,p_code:MOI.code,p_etape:etape,p_client:null,p_note:l[i].note||null});if(r.error)throw r.error;
-      if(!r.data.ok){if(/code/i.test(r.data.error)){fermerScanner();alert('Code incorrect. Retapez votre code.');MOI=null;try{localStorage.removeItem('roll_moi');}catch(e){}return choisirMoi();}throw new Error(r.data.error);}ok++;}catch(e){if(estReseau(e)&&mettreEnAttente(l[i].n,etape,l[i].c||null))ok++;else ko.push(l[i].n);}}
+      if(!r.data.ok){if(/code/i.test(r.data.error)){fermerScanner();alert('Code incorrect. Retapez votre code.');MOI=null;try{localStorage.removeItem('roll_moi');}catch(e){}return choisirMoi();}throw new Error(r.data.error);}ok++;if(etape==='vide'&&l[i].c)laveScanAtelier(l[i].c);}catch(e){if(estReseau(e)&&mettreEnAttente(l[i].n,etape,l[i].c||null))ok++;else ko.push(l[i].n);}}
   fermerScanner();fermerNumero();if(ko.length)alert('⚠ Pas enregistrés (réseau ?) : '+ko.join(', ')+'\n\nScannez-les à nouveau.');
   if(etape==='vide'){$('main').innerHTML='<div class="carte ok">✓ '+ok+' chariot'+(ok>1?'s':'')+' vidé'+(ok>1?'s':'')+' au tunnel : ils sont libres</div><button class="gros v" onclick="viderRafale()">🌀 Vider d\'autres chariots en rafale</button><button class="gros" style="background:#fff;color:#1f2a35;border:2px solid #1f2a35" onclick="viderParNumeros()">⌨ Vider d\'autres chariots par numéros</button>';return;}
   if(ok)poserCharge(true);
