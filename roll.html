@@ -640,7 +640,12 @@ async function scan(etape,client,note){
   try{
     // Rempli alors qu'il est encore noté sale / en retour / chez le client : on le libère d'abord, avec un incident
     var INC={sale:'incident : non vidé au tunnel (oubli du laveur)',retour:'incident : pas déchargé ni vidé (oubli chauffeur + laveur)',client:'incident : noté chez le client, retrouvé à l\'atelier'};
-    if(etape==='rempli'&&INC[INFO.etat]){var r0=await sb.rpc('roll_scan',{p_numero:INFO.numero,p_personne:MOI.id,p_code:MOI.code,p_etape:'vide',p_client:null,p_note:INC[INFO.etat]});if(r0.error)throw r0.error;}
+    if(etape==='rempli'&&INC[INFO.etat]){
+      var etatSale=INFO.etat, clientSale=INFO.client||'';
+      if(!confirm('⚠ '+INFO.numero+' n\'a pas été vidé au tunnel.\n\nIl est encore marqué « '+(ETATS[etatSale]||etatSale)+' »'+(clientSale?' (linge sale de '+clientSale+')':'')+'.\n\nEst-il bien PLEIN de linge sale ?\n\nOK = on le purge et vous pouvez le remplir.\nAnnuler = ne rien faire.'))return afficher('');
+      var r0=await sb.rpc('roll_scan',{p_numero:INFO.numero,p_personne:MOI.id,p_code:MOI.code,p_etape:'vide',p_client:null,p_note:INC[etatSale]});if(r0.error)throw r0.error;
+      try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'anomalieVidage',numero:INFO.numero,clientRempli:client||'',clientSale:clientSale,operateur:MOI?MOI.nom:'?',etat:etatSale})}).catch(function(){});}catch(e){}   // 📧 anomalie : rempli sans vidage → e-mail à Benoît
+    }
     var r=await sb.rpc('roll_scan',{p_numero:INFO.numero,p_personne:MOI.id,p_code:MOI.code,p_etape:etape,p_client:client,p_note:note||null});
     if(r.error)throw r.error;
     // 🌀 Chariot SALE vidé au tunnel → on crée l'étiquette du client à l'atelier (sans dépendre du bouton « fait » du plan de travail)
