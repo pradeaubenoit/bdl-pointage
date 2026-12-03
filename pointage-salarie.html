@@ -995,9 +995,12 @@ async function chargerRecitSolde() {
 }
 function fmtHM(h) {
   if (h == null || isNaN(h)) return '0h00';
-  const hh = Math.floor(h);
-  const mm = Math.round((h - hh) * 60);
-  return hh + 'h' + String(mm).padStart(2, '0');
+  var sign = h < 0 ? '-' : '';
+  var abs = Math.abs(h);
+  var hh = Math.floor(abs);
+  var mm = Math.round((abs - hh) * 60);
+  if (mm === 60) { hh += 1; mm = 0; }
+  return sign + hh + 'h' + String(mm).padStart(2, '0');
 }
 
 // V4.9.4 — Affichage des heures sup en sous-titre
