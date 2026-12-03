@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Roll — BdL</title>
+<meta name="version" content="2026-12-03-diag1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{--bleu:#1f5fa8;--bleu2:#e8f0fa;--vert:#2e7d32;--vert2:#e6f4e7;--rouge:#c62828;--rouge2:#fdecec;--orange:#e67e00;--orange2:#fff3e0;--txt:#1d2329;--doux:#66717d;--ligne:#dde2e7}
@@ -1071,6 +1072,52 @@ charger();
   function demarrer(){ if(watchId!=null) return; try{ watchId=navigator.geolocation.watchPosition(surPosition, function(){}, {enableHighAccuracy:true, maximumAge:15000, timeout:20000}); }catch(e){} }
   function arreter(){ if(watchId!=null){ try{navigator.geolocation.clearWatch(watchId);}catch(e){} watchId=null; } ancre=null; signale=false; }
   (function boucle(){ if(enCharge()) demarrer(); else arreter(); setTimeout(boucle, 30000); })();
+})();
+</script>
+<script>
+/* 🔬 MODE DIAGNOSTIC — journal detaille pour un chauffeur cible (depannage temporaire).
+   N'enregistre QUE pour les noms contenant un terme de DIAG_CIBLES. Vider la liste pour desactiver. */
+(function(){
+  var DIAG_CIBLES = ['franck'];   // terme(s) en minuscule ; ex: 'franck'
+  function estCible(){
+    try{ return !!(MOI && MOI.nom && DIAG_CIBLES.some(function(c){ return String(MOI.nom).toLowerCase().indexOf(c)>=0; })); }
+    catch(e){ return false; }
+  }
+  function log(type, detail){
+    if(!estCible()) return;
+    try{
+      sb.rpc('roll_alerte',{p_personne:String(MOI.id),p_code:MOI.code,p_moment:'diag',p_client:null,p_charges:null,p_restes:[],p_reponse:String(type)+' | '+String(detail==null?'':detail).slice(0,400),p_detail:null}).then(function(){},function(){});
+    }catch(e){}
+  }
+  window.__diag = log;
+  function version(){ try{ var m=document.querySelector('meta[name="version"]'); return m?m.content:'?'; }catch(e){ return '?'; } }
+  function sw(){ try{ return (navigator.serviceWorker && navigator.serviceWorker.controller) ? 'SW actif' : 'pas de SW'; }catch(e){ return '?'; } }
+  function demarrage(){
+    if(!estCible()) return;
+    log('DEMARRAGE','v='+version()+' | '+navigator.userAgent+' | '+(navigator.onLine?'en ligne':'HORS LIGNE')+' | '+sw()+' | ecran '+window.innerWidth+'x'+window.innerHeight);
+  }
+  // Erreurs & reseau
+  window.addEventListener('error', function(e){ log('ERREUR_JS', (e.message||'')+' @ '+((e.filename||'').split('/').pop())+':'+(e.lineno||'')); });
+  window.addEventListener('unhandledrejection', function(e){ var r=e.reason; log('ERREUR_PROMISE', (r&&(r.message||r))||'?'); });
+  window.addEventListener('online', function(){ log('RESEAU','revenu en ligne'); });
+  window.addEventListener('offline', function(){ log('RESEAU','HORS LIGNE'); });
+  // Tracage des scans
+  if(typeof window.scan==='function'){
+    var _scan=window.scan;
+    window.scan=function(etape,client,note){
+      log('SCAN','etape='+etape+' client='+(client||'')+(note?(' note='+note):''));
+      var r; try{ r=_scan.apply(this, arguments); }catch(e){ log('SCAN_ERREUR',(e&&e.message)||e); throw e; }
+      if(r && r.then){ r.then(function(){ log('SCAN_OK',etape); }, function(e){ log('SCAN_ECHEC',etape+' : '+((e&&e.message)||e)); }); }
+      return r;
+    };
+  }
+  // Tracage des ecrans de chargement
+  if(typeof window.ecranChargement==='function'){
+    var _ec=window.ecranChargement;
+    window.ecranChargement=function(){ log('ECRAN','chargement'); return _ec.apply(this, arguments); };
+  }
+  setTimeout(demarrage, 1500);
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden) log('APP','revenue au premier plan ('+(navigator.onLine?'en ligne':'hors ligne')+')'); });
 })();
 </script>
 </body>
