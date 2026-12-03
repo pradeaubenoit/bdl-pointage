@@ -650,6 +650,10 @@ async function afficherResteSale(client){
 async function scan(etape,client,note){
   if(!dejaFait(etape,client))return;
   if(etape==='charge'&&INFO&&INFO.client){ if(!(await verifMauvaisJour(INFO.client)))return; }   // bon enregistré pour un autre jour : on prévient + e-mail
+  if(etape==='charge'&&INFO&&INFO.client&&aRole('chauffeur')&&!aRole('bureau')&&favs().length&&!estFav(INFO.client)){   // client hors favoris : étiquette en double / mauvais chariot ?
+    if(!confirm('⚠ « '+INFO.client+' » n\'est pas dans vos clients.\n\nÉtiquette en double ou mauvais chariot ?\n\nOK = charger quand même\nAnnuler = ne pas charger'))return;
+    try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'chargeHorsTournee',numero:INFO.numero,client:INFO.client,chauffeur:(MOI&&MOI.nom)||'?'})}).catch(function(){});}catch(e){}
+  }
   $('acts').innerHTML='<div class="carte">Envoi…</div>';
   try{
     // Rempli alors qu'il est encore noté sale / en retour / chez le client : on le libère d'abord, avec un incident
