@@ -1480,5 +1480,29 @@ async function loadMesTachesEntretien() {
   }
 }  
 </script>
+<script>
+(function(){
+  var versionChargee = null;
+  function cleVersion(r){ return r.headers.get('etag') || r.headers.get('last-modified') || ''; }
+  function verifierMaj(){
+    fetch(location.pathname + '?_maj=' + Date.now(), { cache: 'no-store' }).then(function(r){
+      if(!r || !r.ok) return; var v = cleVersion(r); if(!v) return;
+      if(versionChargee === null){ versionChargee = v; return; }
+      if(v !== versionChargee) montrerBandeauMaj();
+    }).catch(function(){});
+  }
+  function montrerBandeauMaj(){
+    if(document.getElementById('bandeau-maj')) return;
+    var b = document.createElement('div'); b.id = 'bandeau-maj';
+    b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:999999;background:#1F4A47;color:#fff;padding:16px;text-align:center;font-weight:700;font-size:16px;cursor:pointer;box-shadow:0 -3px 14px rgba(0,0,0,.35)';
+    b.textContent = '\ud83d\udd04 Nouvelle version \u2014 touchez pour mettre \u00e0 jour';
+    b.onclick = function(){ location.reload(); };
+    document.body.appendChild(b);
+  }
+  verifierMaj(); setInterval(verifierMaj, 120000);
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden) verifierMaj(); });
+})();
+</script>
+
 </body>
 </html>
