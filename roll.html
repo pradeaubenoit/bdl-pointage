@@ -666,6 +666,8 @@ async function scan(etape,client,note){
     var videClient=(etape==='vide'&&INFO&&INFO.client&&(INFO.etat==='sale'||INFO.etat==='retour'||INFO.etat==='client'))?INFO.client:null;
     if(videClient){laveScanAtelier(videClient);VIDES_CLIENT[nrm(videClient)]=(VIDES_CLIENT[nrm(videClient)]||0)+1;}
     if(!r.data.ok){if(/code/i.test(r.data.error)){alert('Code incorrect. Retapez votre code.');MOI=null;try{localStorage.removeItem('roll_moi');}catch(e){}majMoi();return choisirMoi();}throw new Error(r.data.error);}
+    try{var _av=r.data.avant||{};if(etape==='livre'&&_av.client&&client&&nrm(_av.client)!==nrm(client)){
+      fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'incoherenceLivraison',numero:INFO.numero,clientRegistre:_av.client,clientLivre:client,chauffeur:(MOI&&MOI.nom)||'?'})}).catch(function(){});}}catch(e){}   // \u26a0\ufe0f livr\u00e9 \u00e0 un client != client enregistr\u00e9 : alerte Beno\u00eet (etiquette en double ?)
     var i2=await sb.rpc('roll_info',{p_numero:INFO.numero});if(!i2.error&&i2.data&&i2.data.ok)INFO=i2.data;
     if(navigator.vibrate)navigator.vibrate(120);
     if(etape==='livre'||etape==='repris')ecrire('roll_tournee',new Date().toDateString());
