@@ -619,8 +619,8 @@ async function ouvrirChoixOperateur(apres) {
       .filter(function (p) { const k = sansAccent(p.nom); if (vus[k]) return false; vus[k] = 1; return true; })
       .sort(function (a, b) { return sansAccent(a.nom).localeCompare(sansAccent(b.nom)); });
   } catch (e) {}
-  const actuel = lire(CLE_OP, '');
   if (!ps.length) { // réseau indisponible : si un nom est déjà là on continue, sinon saisie libre
+    const actuel = lire(CLE_OP, '');
     if (actuel) { if (apres) apres(); return; }
     const nom = prompt('Prénom de la personne qui met le linge dans ce chariot :', '');
     if (nom !== null && nom.trim()) { setOperateur(nom.trim()); if (apres) apres(); }
@@ -629,16 +629,34 @@ async function ouvrirChoixOperateur(apres) {
   const ov = document.createElement('div');
   ov.id = 'ovOp';
   ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px';
-  let html = '<div style="background:#fff;border-radius:16px;max-width:440px;width:100%;padding:18px;max-height:85vh;overflow:auto">' +
-    '<div style="font-size:20px;font-weight:800;margin-bottom:12px">Qui met le linge dans ce chariot&nbsp;?</div>';
-  if (actuel) html += '<button data-nom="' + escL(actuel) + '" style="display:block;width:100%;font-size:21px;font-weight:800;padding:18px;margin:0 0 10px;border:0;border-radius:12px;background:#2e7d32;color:#fff;cursor:pointer">✅ C\'est moi — ' + escL(actuel) + '</button><div style="font-size:14px;color:#555;margin:10px 0 4px">ou quelqu\'un d\'autre :</div>';
-  ps.forEach(function (p) { if (sansAccent(p.nom) === sansAccent(actuel)) return; html += '<button data-nom="' + escL(p.nom) + '" style="display:block;width:100%;font-size:21px;font-weight:700;padding:16px;margin:8px 0;border:0;border-radius:12px;background:#1F4A47;color:#fff;cursor:pointer">' + escL(p.nom) + '</button>'; });
-  html += '<button data-annuler="1" style="display:block;width:100%;font-size:16px;font-weight:600;padding:12px;margin:12px 0 0;border:0;border-radius:12px;background:#eef1f4;color:#1f2a35;cursor:pointer">Annuler</button></div>';
-  ov.innerHTML = html;
+  const legende = ps.map(function (p, i) { return '<div style="padding:2px 0"><b style="display:inline-block;min-width:26px">' + (i + 1) + '</b> ' + escL(p.nom) + '</div>'; }).join('');
+  const pave = ['1','2','3','4','5','6','7','8','9','⌫','0','OK'].map(function (k) { return '<button data-k="' + k + '" style="font-size:24px;font-weight:800;padding:14px 0;border:0;border-radius:12px;background:' + (k === 'OK' ? '#2e7d32;color:#fff' : '#eef1f4;color:#1f2a35') + ';cursor:pointer">' + k + '</button>'; }).join('');
+  ov.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:420px;width:100%;padding:18px;max-height:92vh;overflow:auto">' +
+    '<div style="font-size:20px;font-weight:800;margin-bottom:10px">Qui met le linge dans ce chariot&nbsp;?</div>' +
+    '<div style="font-size:16px;line-height:1.35;background:#f6f8fa;border-radius:12px;padding:10px 12px;margin-bottom:12px">' + legende + '</div>' +
+    '<div id="opAff" style="font-size:22px;font-weight:800;text-align:center;min-height:30px;margin-bottom:10px;color:#555">Tapez votre numéro</div>' +
+    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">' + pave + '</div>' +
+    '<button data-annuler="1" style="display:block;width:100%;font-size:16px;font-weight:600;padding:12px;margin:12px 0 0;border:1px solid #ccc;border-radius:12px;background:#fff;color:#1f2a35;cursor:pointer">Annuler</button></div>';
+  let saisi = '';
+  function resoudre() { const n = parseInt(saisi, 10); return (n >= 1 && n <= ps.length) ? ps[n - 1] : null; }
+  function maj() {
+    const aff = ov.querySelector('#opAff'); const p = resoudre();
+    if (!saisi) { aff.style.color = '#555'; aff.textContent = 'Tapez votre numéro'; return; }
+    if (p) { aff.style.color = '#2e7d32'; aff.innerHTML = saisi + ' — ' + escL(p.nom); }
+    else { aff.style.color = '#b3261e'; aff.innerHTML = saisi + ' — numéro inconnu'; }
+  }
   ov.addEventListener('click', function (e) {
     if (e.target.closest('[data-annuler]')) { if (ov.parentNode) ov.parentNode.removeChild(ov); return; }
-    const b = e.target.closest('[data-nom]');
-    if (b) { setOperateur(b.getAttribute('data-nom')); if (ov.parentNode) ov.parentNode.removeChild(ov); if (apres) apres(); }
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    const k = b.getAttribute('data-k');
+    if (k === '⌫') { saisi = saisi.slice(0, -1); maj(); return; }
+    if (k === 'OK') {
+      const p = resoudre();
+      if (!p) { const aff = ov.querySelector('#opAff'); aff.style.color = '#b3261e'; aff.textContent = 'Entrez un numéro valide'; return; }
+      setOperateur(p.nom); if (ov.parentNode) ov.parentNode.removeChild(ov); if (apres) apres(); return;
+    }
+    if (saisi.length < 2) saisi += k;
+    maj();
   });
   document.body.appendChild(ov);
 }
