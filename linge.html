@@ -619,8 +619,10 @@ async function ouvrirChoixOperateur(apres) {
       .filter(function (p) { const k = sansAccent(p.nom); if (vus[k]) return false; vus[k] = 1; return true; })
       .sort(function (a, b) { return sansAccent(a.nom).localeCompare(sansAccent(b.nom)); });
   } catch (e) {}
-  if (!ps.length) { // réseau indisponible : saisie libre en secours
-    const nom = prompt('Prénom de la personne qui saisit :', lire(CLE_OP, ''));
+  const actuel = lire(CLE_OP, '');
+  if (!ps.length) { // réseau indisponible : si un nom est déjà là on continue, sinon saisie libre
+    if (actuel) { if (apres) apres(); return; }
+    const nom = prompt('Prénom de la personne qui met le linge dans ce chariot :', '');
     if (nom !== null && nom.trim()) { setOperateur(nom.trim()); if (apres) apres(); }
     return;
   }
@@ -628,11 +630,13 @@ async function ouvrirChoixOperateur(apres) {
   ov.id = 'ovOp';
   ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px';
   let html = '<div style="background:#fff;border-radius:16px;max-width:440px;width:100%;padding:18px;max-height:85vh;overflow:auto">' +
-    '<div style="font-size:20px;font-weight:800;margin-bottom:12px">Qui saisit&nbsp;?</div>';
-  ps.forEach(function (p) { html += '<button data-nom="' + escL(p.nom) + '" style="display:block;width:100%;font-size:21px;font-weight:700;padding:16px;margin:8px 0;border:0;border-radius:12px;background:#1F4A47;color:#fff;cursor:pointer">' + escL(p.nom) + '</button>'; });
-  html += '</div>';
+    '<div style="font-size:20px;font-weight:800;margin-bottom:12px">Qui met le linge dans ce chariot&nbsp;?</div>';
+  if (actuel) html += '<button data-nom="' + escL(actuel) + '" style="display:block;width:100%;font-size:21px;font-weight:800;padding:18px;margin:0 0 10px;border:0;border-radius:12px;background:#2e7d32;color:#fff;cursor:pointer">✅ C\'est moi — ' + escL(actuel) + '</button><div style="font-size:14px;color:#555;margin:10px 0 4px">ou quelqu\'un d\'autre :</div>';
+  ps.forEach(function (p) { if (sansAccent(p.nom) === sansAccent(actuel)) return; html += '<button data-nom="' + escL(p.nom) + '" style="display:block;width:100%;font-size:21px;font-weight:700;padding:16px;margin:8px 0;border:0;border-radius:12px;background:#1F4A47;color:#fff;cursor:pointer">' + escL(p.nom) + '</button>'; });
+  html += '<button data-annuler="1" style="display:block;width:100%;font-size:16px;font-weight:600;padding:12px;margin:12px 0 0;border:0;border-radius:12px;background:#eef1f4;color:#1f2a35;cursor:pointer">Annuler</button></div>';
   ov.innerHTML = html;
   ov.addEventListener('click', function (e) {
+    if (e.target.closest('[data-annuler]')) { if (ov.parentNode) ov.parentNode.removeChild(ov); return; }
     const b = e.target.closest('[data-nom]');
     if (b) { setOperateur(b.getAttribute('data-nom')); if (ov.parentNode) ov.parentNode.removeChild(ov); if (apres) apres(); }
   });
@@ -1417,8 +1421,12 @@ function nouvelId() {
 }
 
 function valider() {
-  let op = lire(CLE_OP, '');
-  if (!op) { ouvrirChoixOperateur(valider); return; }
+  if (!Object.entries(quantites).some(function (e) { return e[1] > 0; })) return;   // rien à valider : on ne demande pas le nom pour rien
+  ouvrirChoixOperateur(validerApresNom);   // à chaque chariot, on confirme qui met le linge dedans
+}
+function validerApresNom() {
+  const op = lire(CLE_OP, '');
+  if (!op) return;
   const maintenant = new Date().toISOString();
   const lignes = Object.entries(quantites)
     .filter(([, q]) => q > 0)
