@@ -416,6 +416,9 @@ async function majHS(I){
         try{var x=await sb.rpc('roll_hs_lever',{p_numero:I.numero,p_personne:MOI.id,p_code:MOI.code});if(x.error)throw x.error;if(!x.data.ok)throw new Error(x.data.error);
           afficher('✓ '+esc(I.numero)+' remis en service');}catch(e){alert('Erreur : '+(e.message||e));}};
       c.insertAdjacentElement('afterend',b);}
+    if(aRole('laveur')){var bl=document.createElement('button');bl.className='gros v';bl.textContent='✅ C\'est fait : rangé devant l\'atelier';
+      bl.onclick=async function(){try{await validerRangeMaintenance(I.numero);if(navigator.vibrate)navigator.vibrate(120);afficher('✅ '+esc(I.numero)+' : noté « rangé devant l\'atelier ». Benoît est prévenu.');}catch(e){alert('Erreur : '+(e.message||e));}};
+      c.insertAdjacentElement('afterend',bl);}
   }else{
     bouton('🔧 Chariot abîmé : le mettre hors service','g',async function(){
       var m=prompt(I.numero+' : qu\'est-ce qui ne va pas ?\n(ex. roue cassée, porte arrachée, montant tordu…)\n\nLe chariot sera bloqué et un bon sera créé pour la maintenance.');
@@ -555,7 +558,7 @@ function actions(){
       }catch(e){afficher('<span style="color:var(--rouge)">Erreur : '+esc(e.message||e)+'</span>');}
     });
   });
-  if(aRole('laveur'))bouton('🌀 Vidé au tunnel','v',function(){scan('vide',null);});
+  if(aRole('laveur')&&!(INFO&&INFO.hs))bouton('🌀 Vidé au tunnel','v',function(){scan('vide',null);});
   if(aRole('laveur'))bouton('🌀 Plusieurs chariots : vider en rafale','g',viderRafale);
   if(aRole('laveur'))bouton('⌨ Plusieurs chariots : vider par numéros','g',viderParNumeros);
 }
@@ -941,6 +944,27 @@ async function verifierPourCharger(n){   // → {ok:true,c:client} ou {msg,coul}
   if(I.etat==='pret'){if(CHG&&I.client&&nrm(I.client)!==nrm(CHG))return {msg:'✗ STOP '+esc(n)+' est pour « '+esc(I.client)+' », pas pour « '+esc(CHG)+' »',coul:'#b3261e'};return {ok:true,c:I.client};}
   if(I.etat==='chauffeur'&&MOI&&I.personne===MOI.nom)return {msg:'✓ '+esc(n)+' déjà dans votre camion',coul:'#555e68',deja:true};
   return {msg:'⚠ '+esc(n)+' : '+esc((ETATS[I.etat]||I.etat).toLowerCase())+(I.client?' ('+esc(I.client)+')':'')+' — pas chargé',coul:'#e67e00'};}
+async function validerRangeMaintenance(numero){
+  if(!MOI)throw new Error('Identifiez-vous');
+  var r=await sb.rpc('roll_range_maintenance',{p_numero:numero,p_personne:MOI.id,p_code:MOI.code});
+  if(r.error)throw r.error;
+  if(!r.data||!r.data.ok)throw new Error((r.data&&r.data.error)||'Erreur');
+  try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'chariotMisDeCote',numero:numero,par:(MOI&&MOI.nom)||'?',motif:(r.data&&r.data.motif)||''})}).catch(function(){});}catch(e){}
+  return r.data;
+}
+function rafaleMaintenance(numero,motif){
+  if(!RAF)return;RAF.occupe=true;
+  $('scanHaut').style.background='#b3261e';
+  $('scanHaut').innerHTML='<div style="font-size:24px;font-weight:800;line-height:1.25">🔧 '+esc(numero)+' EN MAINTENANCE</div><div style="font-size:18px;margin-top:6px">Range-le devant l\'atelier de Benoît.</div>'+(motif?'<div style="font-size:15px;margin-top:4px;opacity:.9">« '+esc(motif)+' »</div>':'');
+  $('scanBas').innerHTML='<button class="gros v" style="margin:0 0 8px" id="rmOk">✅ C\'est fait</button><button class="gros g" style="margin:0" onclick="fermerScanner()">Annuler</button>';
+  $('rmOk').onclick=async function(){
+    var b=$('rmOk');if(b){b.disabled=true;b.textContent='⏳…';}
+    try{await validerRangeMaintenance(numero);RAF.hsFait=RAF.hsFait||{};RAF.hsFait[numero]=1;if(navigator.vibrate)navigator.vibrate(120);}
+    catch(e){if(!RAF)return;rafaleAff('⚠ '+esc(e.message||e)+'<div style="font-size:15px">Réessayez</div>','#b3261e');if(b){b.disabled=false;b.textContent='✅ C\'est fait';}return;}
+    if(!RAF)return;RAF.dernier='';RAF.occupe=false;
+    rafaleAff('🌀 Scannez tous les chariots vidés au tunnel, à la suite','#1f2a35');rafaleBas();
+  };
+}
 async function rafaleCode(t){
   if(!RAF||RAF.occupe)return;
   var mr=t.match(/[?&]r=([^&#]+)/),nu=t.match(/^R-?(\d{1,4})$/i);
@@ -953,6 +977,7 @@ async function rafaleCode(t){
   try{
     var i=await sb.rpc('roll_info',{p_numero:n});if(i.error)throw i.error;var I=i.data;if(!I||!I.ok)throw new Error((I&&I.error)||'chariot inconnu');
     if(RAF.mode==='vide'){
+      if(I.hs){ if(RAF.hsFait&&RAF.hsFait[n]){rafaleAff('✓ '+esc(n)+' déjà rangé (maintenance)','#555e68');}else{bip(false);rafaleMaintenance(n,I.hs_motif);} return; }
       if(I.etat==='sale'||I.etat==='retour'||I.etat==='client'){
         RAF.ok.push({n:n,c:I.client,note:I.etat==='client'?'retour non scanné (repris + déchargé sans scan)':null});bip(true);
         rafaleAff('✓ '+esc(n)+' ('+RAF.ok.length+')<div style="font-size:18px">'+esc(I.client||'')+'</div>','#2e7d32');rafaleBas();}
@@ -987,6 +1012,7 @@ var NUM_MODE='charge';
 function viderParNumeros(){if(!MOI)return choisirMoi(viderParNumeros);NUM_MODE='vide';ouvrirNumero();}
 async function verifierPourVider(n){   // même règle que la rafale tunnel
   var i=await sb.rpc('roll_info',{p_numero:n});if(i.error)throw i.error;var I=i.data;if(!I||!I.ok)throw new Error((I&&I.error)||'chariot inconnu');
+  if(I.hs)return {hs:true,n:n,motif:I.hs_motif};
   if(I.etat==='sale'||I.etat==='retour'||I.etat==='client')return {ok:true,c:I.client,note:I.etat==='client'?'retour non scanné (repris + déchargé sans scan)':null};
   if(I.etat==='bdl')return {msg:'✓ '+esc(n)+' est déjà vide',coul:'#555e68',deja:true};
   return {msg:'⚠ '+esc(n)+' : '+esc((ETATS[I.etat]||I.etat).toLowerCase())+(I.client?' ('+esc(I.client)+')':'')+' — linge PROPRE, pas vidé',coul:'#e67e00'};}
@@ -1006,7 +1032,7 @@ async function validerNumero(){if(!NUMS)return;var n='R-'+NUMS.padStart(3,'0');
   NUMS='';majNum();
   if(NUML.some(function(x){return x.n===n;}))return majNumListe('✓ '+n+' déjà dans la liste','#555e68');
   majNumListe('⏳ '+n+'…','#1f2a35');
-  try{var v=NUM_MODE==='vide'?await verifierPourVider(n):await verifierPourCharger(n);if(v.ok){NUML.push({n:n,c:v.c,note:v.note||null});bip(true);majNumListe('✓ '+n+' ajouté'+(v.c?' ('+esc(v.c)+')':''),'#2e7d32');}else{if(!v.deja)bip(false);majNumListe(v.msg,v.coul);}}
+  try{var v=NUM_MODE==='vide'?await verifierPourVider(n):await verifierPourCharger(n);if(v.hs){bip(false);if(confirm("🔧 "+n+" est en maintenance — range-le devant l'atelier de Benoît, puis touche OK.")){try{await validerRangeMaintenance(n);majNumListe('✅ '+esc(n)+' rangé (noté, Benoît prévenu)','#2e7d32');}catch(e){majNumListe('⚠ '+esc(e.message||e),'#b3261e');}}else{majNumListe('🔧 '+esc(n)+' en maintenance : à ranger','#b3261e');}}else if(v.ok){NUML.push({n:n,c:v.c,note:v.note||null});bip(true);majNumListe('✓ '+n+' ajouté'+(v.c?' ('+esc(v.c)+')':''),'#2e7d32');}else{if(!v.deja)bip(false);majNumListe(v.msg,v.coul);}}
   catch(e){bip(false);majNumListe('⚠ '+n+' : '+esc(e.message||e),'#b3261e');}}
 function chargerNumeros(){if(!NUML||!NUML.length)return;var l=NUML.slice(),m=NUM_MODE;$('numCh').disabled=true;chargerListe(l,function(i,n){$('numCh').textContent='Envoi… '+i+' / '+n;},m);}
 /* ---------- « Je suis chez… » : le chauffeur choisit le client (QR absent ou abîmé) ---------- */
