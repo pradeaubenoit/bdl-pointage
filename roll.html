@@ -445,6 +445,7 @@ async function controleMaintenance(msg){
       '<div class="s">En maintenance depuis le '+esc(fmtQ(x.depuis))+(x.par?' (signalé par '+esc(x.par)+')':'')+'</div>'+
       statut+
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"><button class="gros v" style="margin:0" data-pr="'+esc(x.numero)+'">✅ Présent</button><button class="gros" style="margin:0;background:#fff;color:#b3261e;border:2px solid #b3261e" data-ab="'+esc(x.numero)+'">❌ Absent</button></div>'+
+      (x.repa_debut?'<div style="color:#1f6f3a;font-weight:800;margin-top:8px;text-align:center">⏱ Réparation en cours depuis '+esc(fmtQ(x.repa_debut))+'</div>':'<button class="gros" style="background:#fff;color:#1f6f3a;border:2px solid #1f6f3a;margin-top:8px" data-deb="'+esc(x.numero)+'">▶ Début de prise en charge</button>')+
       '<button class="gros" style="background:#1f6f3a;margin-top:8px" data-rep="'+esc(x.numero)+'">🔧 Réparation terminée<div style="font-size:14px;font-weight:600">remet en service + ferme le bon GMAO</div></button></div>';
   });
   h+='<button class="gros g" onclick="controleMaintenance()">🔄 Rafraîchir</button><button class="gros g" onclick="demanderNumero()">← Retour</button>';
@@ -460,9 +461,14 @@ async function controleMaintenance(msg){
     try{var r=await pointer(num,false);if(r.error)throw r.error;if(!r.data.ok)throw new Error(r.data.error);if(navigator.vibrate)navigator.vibrate([120,60,120]);controleMaintenance('❌ '+num+' pointé ABSENT (anomalie notée)');}
     catch(e){alert('Erreur : '+(e.message||e));b.disabled=false;}
   };});
+  $('main').querySelectorAll('[data-deb]').forEach(function(b){b.onclick=async function(){
+    var num=b.getAttribute('data-deb');b.disabled=true;
+    try{var r=await sb.rpc('roll_repa_debut',{p_numero:num,p_personne:MOI.id,p_code:MOI.code});if(r.error)throw r.error;if(!r.data.ok)throw new Error(r.data.error);if(navigator.vibrate)navigator.vibrate(80);controleMaintenance('▶ '+num+' : prise en charge démarrée');}
+    catch(e){alert('Erreur : '+(e.message||e));b.disabled=false;}
+  };});
   $('main').querySelectorAll('[data-rep]').forEach(function(b){b.onclick=async function(){
     var num=b.getAttribute('data-rep');if(!confirm(num+' : réparation terminée ?\n\nIl repart en service et le bon GMAO sera fermé.'))return;b.disabled=true;
-    try{var r=await sb.rpc('roll_hs_lever',{p_numero:num,p_personne:MOI.id,p_code:MOI.code});if(r.error)throw r.error;if(!r.data.ok)throw new Error(r.data.error);if(navigator.vibrate)navigator.vibrate(120);controleMaintenance('🔧 '+num+' remis en service, bon GMAO fermé');}
+    try{var r=await sb.rpc('roll_hs_lever',{p_numero:num,p_personne:MOI.id,p_code:MOI.code});if(r.error)throw r.error;if(!r.data.ok)throw new Error(r.data.error);var _d=r.data&&r.data.duree_min;if(navigator.vibrate)navigator.vibrate(120);controleMaintenance('🔧 '+num+' remis en service'+(_d?' — '+_d+' min comptées dans le planning':', bon GMAO fermé'));}
     catch(e){alert('Erreur : '+(e.message||e));b.disabled=false;}
   };});
 }
