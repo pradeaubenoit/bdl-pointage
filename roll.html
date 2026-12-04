@@ -429,13 +429,13 @@ async function majHS(I){
   }
 }
 function bouton(txt,cls,fn){var b=document.createElement('button');b.className='gros '+(cls||'');b.textContent=txt;b.onclick=fn;$('acts').appendChild(b);}
-async function controleMaintenance(){
+async function controleMaintenance(msg){
   if(!MOI)return choisirMoi(controleMaintenance);
   $('main').innerHTML='<div class="carte">🔧 Chargement des chariots en maintenance…</div>';
   var l;
   try{var r=await sb.rpc('roll_hs_liste');if(r.error)throw r.error;l=r.data||[];}
   catch(e){$('main').innerHTML='<div class="carte alerte">Pas de réseau : '+esc(e.message||e)+'</div><button class="gros g" onclick="controleMaintenance()">Réessayer</button>';return;}
-  var h='<div class="carte"><div style="font-size:20px;font-weight:800">🔧 Contrôle maintenance</div><div class="s">'+l.length+' chariot'+(l.length>1?'s':'')+' en maintenance</div></div>';
+  var h=(msg?'<div class="carte ok">'+esc(msg)+'</div>':'')+'<div class="carte"><div style="font-size:20px;font-weight:800">🔧 Contrôle maintenance</div><div class="s">'+l.length+' chariot'+(l.length>1?'s':'')+' en maintenance — pointe Présent ou Absent.</div></div>';
   if(!l.length)h+='<div class="carte ok">Aucun chariot en maintenance. 👍</div>';
   l.forEach(function(x){
     var rg=x.range;
@@ -444,26 +444,26 @@ async function controleMaintenance(){
       (x.motif?'<div>« '+esc(x.motif)+' »</div>':'')+
       '<div class="s">En maintenance depuis le '+esc(fmtQ(x.depuis))+(x.par?' (signalé par '+esc(x.par)+')':'')+'</div>'+
       statut+
-      '<button class="gros" style="background:#fff;color:#b3261e;border:2px solid #b3261e;margin-top:8px" data-ano="'+esc(x.numero)+'">⚠ Anomalie : marqué rangé mais introuvable</button>'+
-      '<button class="gros v" data-lever="'+esc(x.numero)+'">✅ Réparé : remettre en service</button></div>';
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"><button class="gros v" style="margin:0" data-pr="'+esc(x.numero)+'">✅ Présent</button><button class="gros" style="margin:0;background:#fff;color:#b3261e;border:2px solid #b3261e" data-ab="'+esc(x.numero)+'">❌ Absent</button></div>'+
+      '<button class="gros" style="background:#1f6f3a;margin-top:8px" data-rep="'+esc(x.numero)+'">🔧 Réparation terminée<div style="font-size:14px;font-weight:600">remet en service + ferme le bon GMAO</div></button></div>';
   });
   h+='<button class="gros g" onclick="controleMaintenance()">🔄 Rafraîchir</button><button class="gros g" onclick="demanderNumero()">← Retour</button>';
   $('main').innerHTML=h;
-  $('main').querySelectorAll('[data-ano]').forEach(function(b){b.onclick=async function(){
-    var num=b.getAttribute('data-ano');
-    if(!confirm(num+' : tu confirmes qu\'il est marqué rangé mais introuvable ?\n\nUne anomalie sera enregistrée.'))return;
-    b.disabled=true;b.textContent='⏳…';
-    try{var r=await sb.rpc('roll_anomalie_maintenance',{p_numero:num,p_personne:MOI.id,p_code:MOI.code,p_detail:null});if(r.error)throw r.error;if(!r.data.ok)throw new Error(r.data.error);
-      if(navigator.vibrate)navigator.vibrate(120);alert('⚠ Anomalie enregistrée pour '+num+'.');controleMaintenance();}
-    catch(e){alert('Erreur : '+(e.message||e));b.disabled=false;b.textContent='⚠ Anomalie : marqué rangé mais introuvable';}
+  function pointer(num,present){return sb.rpc('roll_pointage_maintenance',{p_numero:num,p_personne:MOI.id,p_code:MOI.code,p_present:present});}
+  $('main').querySelectorAll('[data-pr]').forEach(function(b){b.onclick=async function(){
+    var num=b.getAttribute('data-pr');b.disabled=true;
+    try{var r=await pointer(num,true);if(r.error)throw r.error;if(!r.data.ok)throw new Error(r.data.error);if(navigator.vibrate)navigator.vibrate(80);controleMaintenance('✅ '+num+' pointé présent');}
+    catch(e){alert('Erreur : '+(e.message||e));b.disabled=false;}
   };});
-  $('main').querySelectorAll('[data-lever]').forEach(function(b){b.onclick=async function(){
-    var num=b.getAttribute('data-lever');
-    if(!confirm(num+' est réparé et peut être réutilisé ?\n\n(Le bon GMAO sera marqué terminé.)'))return;
-    b.disabled=true;b.textContent='⏳…';
-    try{var r=await sb.rpc('roll_hs_lever',{p_numero:num,p_personne:MOI.id,p_code:MOI.code});if(r.error)throw r.error;if(!r.data.ok)throw new Error(r.data.error);
-      if(navigator.vibrate)navigator.vibrate(120);controleMaintenance();}
-    catch(e){alert('Erreur : '+(e.message||e));b.disabled=false;b.textContent='✅ Réparé : remettre en service';}
+  $('main').querySelectorAll('[data-ab]').forEach(function(b){b.onclick=async function(){
+    var num=b.getAttribute('data-ab');if(!confirm(num+' : absent / introuvable ?\n\nUne anomalie sera enregistrée.'))return;b.disabled=true;
+    try{var r=await pointer(num,false);if(r.error)throw r.error;if(!r.data.ok)throw new Error(r.data.error);if(navigator.vibrate)navigator.vibrate([120,60,120]);controleMaintenance('❌ '+num+' pointé ABSENT (anomalie notée)');}
+    catch(e){alert('Erreur : '+(e.message||e));b.disabled=false;}
+  };});
+  $('main').querySelectorAll('[data-rep]').forEach(function(b){b.onclick=async function(){
+    var num=b.getAttribute('data-rep');if(!confirm(num+' : réparation terminée ?\n\nIl repart en service et le bon GMAO sera fermé.'))return;b.disabled=true;
+    try{var r=await sb.rpc('roll_hs_lever',{p_numero:num,p_personne:MOI.id,p_code:MOI.code});if(r.error)throw r.error;if(!r.data.ok)throw new Error(r.data.error);if(navigator.vibrate)navigator.vibrate(120);controleMaintenance('🔧 '+num+' remis en service, bon GMAO fermé');}
+    catch(e){alert('Erreur : '+(e.message||e));b.disabled=false;}
   };});
 }
 // Une personne peut avoir plusieurs postes (ex. « atelier,laveur ») ; Bureau = tous les boutons.
@@ -1102,7 +1102,7 @@ function traiterCode(t){
   if(!n){alert('Code non reconnu : '+t);return;}
   numero=n;history.replaceState(null,'','?r='+encodeURIComponent(n));charger();
 }
-charger();
+if(PRM.get('m'))controleMaintenance();else charger();
 </script>
 <script>
 /* 🛰️ Depart sans validation — perimetre 800 m autour de la BdL (brique 1)

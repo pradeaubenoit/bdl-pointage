@@ -564,23 +564,41 @@ VUES.incidents=async function(){
 var perCtl=7,chCtl=null,jourCtl=null;   // jourCtl : 'AAAA-MM-JJ' quand on choisit un jour précis dans le calendrier
 // Supabase ne renvoie que 1000 lignes par requête : on lit par paquets jusqu'au bout
 async function toutLire(f){var out=[],p=0;for(;;){var r=await q(f().range(p,p+999));out=out.concat(r);if(r.length<1000||p>=100000)break;p+=1000;}return out;}
+async function rendreQrMaint(url){try{await chargerQR();var el=$('qrMaint');if(el){el.innerHTML='';new QRCode(el,{text:url,width:150,height:150,correctLevel:QRCode.CorrectLevel.H});}}catch(e){if($('qrMaint'))$('qrMaint').innerHTML='<div class="s">QR indisponible (réseau)</div>';}}
+function imprimerFlashcode(){
+  var url=location.href.split('#')[0].replace(/[^\/]*$/,'')+'roll.html?m=1';
+  var w=window.open('','_blank','width=640,height=860');
+  if(!w){alert('Autorise les pop-ups pour imprimer.');return;}
+  var doc='<!doctype html><html><head><meta charset="utf-8"><title>Flashcode atelier</title>'+
+    '<style>body{font-family:system-ui,Arial,sans-serif;text-align:center;margin:40px;color:#1f2a35}h1{font-size:40px;margin:0}h2{font-size:24px;font-weight:600;margin:6px 0 10px}.band{background:#1f4a47;color:#fff;border-radius:12px;padding:10px 16px;font-size:18px;font-weight:700;display:inline-block;margin:10px 0 24px}#q{display:inline-block}.u{color:#777;font-size:13px;margin-top:20px;word-break:break-all}</style>'+
+    '<scr'+'ipt src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></scr'+'ipt></head>'+
+    '<body><h1>Rolls BdL</h1><h2>Pointage maintenance — atelier</h2><div class="band">Scannez ce code avec l\'appareil photo</div><br><div id="q"></div><div class="u">'+url+'</div>'+
+    '<scr'+'ipt>new QRCode(document.getElementById("q"),{text:'+JSON.stringify(url)+',width:320,height:320,correctLevel:QRCode.CorrectLevel.H});setTimeout(function(){window.print();},600);</scr'+'ipt></body></html>';
+  w.document.write(doc);w.document.close();
+}
 VUES.maintenance=async function(){
   var hs=ROLLS.filter(function(r){return r.hs;});
+  var urlM=location.href.split('#')[0].replace(/[^\/]*$/,'')+'roll.html?m=1';
   var h='<h1>🔧 Maintenance ('+hs.length+')</h1>';
-  if(!hs.length){h+='<div class="carte">Aucun chariot en maintenance. 👍</div>';$('main').innerHTML=h;return;}
-  var ids=hs.map(function(r){return r.id;}),rangs={},anos={};
-  try{var sc=await q(sb.from('rolls_scans').select('roll_id,etape,personne,quand').in('roll_id',ids).in('etape',['range_maintenance','anomalie_maintenance']).order('quand',{ascending:false}).limit(3000));
-    sc.forEach(function(x){if(x.etape==='range_maintenance'&&!rangs[x.roll_id])rangs[x.roll_id]=x;if(x.etape==='anomalie_maintenance'&&!anos[x.roll_id])anos[x.roll_id]=x;});}catch(e){}
-  h+='<div class="carte s">Chariots en maintenance : vérifie qu\'ils sont bien rangés devant l\'atelier. Si un chariot est marqué « rangé » par le laveur mais introuvable, note une anomalie.</div>';
+  h+='<div class="carte" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><div id="qrMaint" style="flex:0 0 auto"></div>'+
+     '<div style="flex:1;min-width:220px"><h2 style="margin:0 0 6px">📷 Flashcode atelier</h2>'+
+     '<div class="s">À imprimer et coller à l\'entrée de l\'atelier. En le scannant, tu ouvres directement le pointage <b>Présent / Absent</b> des chariots en panne.</div>'+
+     '<button class="btn p" style="margin-top:10px" onclick="imprimerFlashcode()">🖨 Imprimer le flashcode</button></div></div>';
+  if(!hs.length){h+='<div class="carte">Aucun chariot en maintenance. 👍</div>';$('main').innerHTML=h;rendreQrMaint(urlM);return;}
+  var ids=hs.map(function(r){return r.id;}),rangs={},anos={},pts={};
+  try{var sc=await q(sb.from('rolls_scans').select('roll_id,etape,personne,quand').in('roll_id',ids).in('etape',['range_maintenance','anomalie_maintenance','present_maintenance','absent_maintenance']).order('quand',{ascending:false}).limit(4000));
+    sc.forEach(function(x){if(x.etape==='range_maintenance'&&!rangs[x.roll_id])rangs[x.roll_id]=x;if(x.etape==='anomalie_maintenance'&&!anos[x.roll_id])anos[x.roll_id]=x;if((x.etape==='present_maintenance'||x.etape==='absent_maintenance')&&!pts[x.roll_id])pts[x.roll_id]=x;});}catch(e){}
+  h+='<div class="carte s">Chariots en maintenance : vérifie qu\'ils sont bien rangés devant l\'atelier. Le pointage Présent/Absent se fait depuis le téléphone (flashcode).</div>';
   hs.sort(function(a,b){return String(b.hs_depuis||'').localeCompare(String(a.hs_depuis||''));});
-  h+='<div class="carte"><table><thead><tr><th>Chariot</th><th>Motif</th><th>Depuis</th><th>Rangé par le laveur&nbsp;?</th><th class="noprint"></th></tr></thead><tbody>'+
+  h+='<div class="carte"><table><thead><tr><th>Chariot</th><th>Motif</th><th>Depuis</th><th>Rangé (laveur)</th><th>Dernier pointage</th><th class="noprint"></th></tr></thead><tbody>'+
     hs.map(function(r){
-      var rg=rangs[r.id],an=anos[r.id];
-      var statut=rg?'<span style="color:#15803d;font-weight:700">✅ Rangé par '+esc(rg.personne||'?')+' le '+fmtQ(rg.quand)+'</span>':'<span style="color:#b26a00;font-weight:700">⏳ Pas encore rangé</span>';
-      if(an)statut+='<br><span style="color:var(--rouge);font-weight:700">⚠ Anomalie notée le '+fmtQ(an.quand)+(an.personne?' ('+esc(an.personne)+')':'')+'</span>';
-      return '<tr><td><b>'+esc(r.numero)+'</b></td><td>'+esc(r.hs_motif||'—')+'</td><td>'+(r.hs_depuis?fmtQ(r.hs_depuis):'—')+(r.hs_par?' <span class="s">('+esc(r.hs_par)+')</span>':'')+'</td><td>'+statut+'</td><td class="noprint"><button class="btn" data-ano="'+r.id+'" data-num="'+esc(r.numero)+'">⚠ Anomalie</button></td></tr>';
+      var rg=rangs[r.id],an=anos[r.id],pt=pts[r.id];
+      var statut=rg?'<span style="color:#15803d;font-weight:700">✅ '+esc(rg.personne||'?')+' le '+fmtQ(rg.quand)+'</span>':'<span style="color:#b26a00;font-weight:700">⏳ pas encore</span>';
+      var ptxt=pt?((pt.etape==='present_maintenance'?'<span style="color:#15803d;font-weight:700">✅ Présent':'<span style="color:var(--rouge);font-weight:700">❌ Absent')+'</span> <span class="s">'+fmtQ(pt.quand)+'</span>'):(an?'<span style="color:var(--rouge);font-weight:700">⚠ Anomalie</span> <span class="s">'+fmtQ(an.quand)+'</span>':'<span class="s">—</span>');
+      return '<tr><td><b>'+esc(r.numero)+'</b></td><td>'+esc(r.hs_motif||'—')+'</td><td>'+(r.hs_depuis?fmtQ(r.hs_depuis):'—')+(r.hs_par?' <span class="s">('+esc(r.hs_par)+')</span>':'')+'</td><td>'+statut+'</td><td>'+ptxt+'</td><td class="noprint"><button class="btn" data-ano="'+r.id+'" data-num="'+esc(r.numero)+'">⚠ Anomalie</button></td></tr>';
     }).join('')+'</tbody></table></div>';
   $('main').innerHTML=h;
+  rendreQrMaint(urlM);
   $('main').querySelectorAll('[data-ano]').forEach(function(b){b.onclick=async function(){
     var id=b.getAttribute('data-ano'),num=b.getAttribute('data-num');
     if(!confirm(num+' : noter une anomalie ?\n\n(ex. marqué rangé par le laveur mais introuvable devant l\'atelier)'))return;
