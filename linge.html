@@ -600,16 +600,45 @@ function afficherOperateur() {
   const op = lire(CLE_OP, '');
   document.getElementById('operateur').textContent = op ? op : 'Opérateur ?';
 }
-function changerOperateur() {
+function escL(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function setOperateur(nom) {
   const avant = lire(CLE_OP, '');
-  const nom = prompt('Prénom de la personne qui saisit :', avant);
-  if (nom !== null && nom.trim()) {
-    ecrire(CLE_OP, nom.trim()); afficherOperateur();
-    // nouvelle personne : son code chariots lui sera demandé au prochain chariot
-    if (sansAccent(nom.trim()) !== sansAccent(avant)) { try { localStorage.removeItem(CLE_ROLL_ID); } catch (e) {} }
-  }
-  return lire(CLE_OP, '');
+  ecrire(CLE_OP, nom); afficherOperateur();
+  // changement de personne : son code chariots lui sera redemandé au prochain chariot
+  if (sansAccent(nom) !== sansAccent(avant)) { try { localStorage.removeItem(CLE_ROLL_ID); } catch (e) {} }
 }
+/* Choix de l'opérateur = liste de prénoms (atelier) à toucher, obligatoire. Repli en saisie libre si pas de réseau. */
+async function ouvrirChoixOperateur(apres) {
+  if (document.getElementById('ovOp')) return;
+  let ps = [];
+  try {
+    const r = await rollRpc('roll_info', { p_numero: 'R-001' });
+    const vus = {};
+    ps = ((r && r.personnes) || [])
+      .filter(function (p) { return /atelier/i.test(p.role || ''); })
+      .filter(function (p) { const k = sansAccent(p.nom); if (vus[k]) return false; vus[k] = 1; return true; })
+      .sort(function (a, b) { return sansAccent(a.nom).localeCompare(sansAccent(b.nom)); });
+  } catch (e) {}
+  if (!ps.length) { // réseau indisponible : saisie libre en secours
+    const nom = prompt('Prénom de la personne qui saisit :', lire(CLE_OP, ''));
+    if (nom !== null && nom.trim()) { setOperateur(nom.trim()); if (apres) apres(); }
+    return;
+  }
+  const ov = document.createElement('div');
+  ov.id = 'ovOp';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px';
+  let html = '<div style="background:#fff;border-radius:16px;max-width:440px;width:100%;padding:18px;max-height:85vh;overflow:auto">' +
+    '<div style="font-size:20px;font-weight:800;margin-bottom:12px">Qui saisit&nbsp;?</div>';
+  ps.forEach(function (p) { html += '<button data-nom="' + escL(p.nom) + '" style="display:block;width:100%;font-size:21px;font-weight:700;padding:16px;margin:8px 0;border:0;border-radius:12px;background:#1F4A47;color:#fff;cursor:pointer">' + escL(p.nom) + '</button>'; });
+  html += '</div>';
+  ov.innerHTML = html;
+  ov.addEventListener('click', function (e) {
+    const b = e.target.closest('[data-nom]');
+    if (b) { setOperateur(b.getAttribute('data-nom')); if (ov.parentNode) ov.parentNode.removeChild(ov); if (apres) apres(); }
+  });
+  document.body.appendChild(ov);
+}
+function changerOperateur() { ouvrirChoixOperateur(); }
 
 /* ---------- Identité de la tablette (partie haute / basse) ---------- */
 const CLE_TAB = 'linge_tablette';
@@ -1389,8 +1418,7 @@ function nouvelId() {
 
 function valider() {
   let op = lire(CLE_OP, '');
-  if (!op) op = changerOperateur();
-  if (!op) return;
+  if (!op) { ouvrirChoixOperateur(valider); return; }
   const maintenant = new Date().toISOString();
   const lignes = Object.entries(quantites)
     .filter(([, q]) => q > 0)
