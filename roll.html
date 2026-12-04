@@ -421,6 +421,7 @@ async function majHS(I){
       var m=prompt(I.numero+' : qu\'est-ce qui ne va pas ?\n(ex. roue cassée, porte arrachée, montant tordu…)\n\nLe chariot sera bloqué et un bon sera créé pour la maintenance.');
       if(m===null)return;if(!m.trim()){alert('Indiquez ce qui ne va pas.');return;}
       try{var x=await sb.rpc('roll_hs',{p_numero:I.numero,p_personne:MOI.id,p_code:MOI.code,p_motif:m.trim()});if(x.error)throw x.error;if(!x.data.ok)throw new Error(x.data.error);
+        try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'chariotHS',numero:I.numero,motif:m.trim(),par:(MOI&&MOI.nom)||'?'})}).catch(function(){});}catch(e){}
         if(navigator.vibrate)navigator.vibrate(120);afficher('🔧 '+esc(I.numero)+' mis HORS SERVICE : la maintenance est prévenue (bon GMAO créé).');}catch(e){alert('Erreur : '+(e.message||e));}});
   }
 }
