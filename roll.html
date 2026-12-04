@@ -336,7 +336,7 @@ function afficherArret(msg){
   };
 }
 function demanderNumero(garde){
-  var h=(garde?$('main').innerHTML:'')+'<div class="carte"><label>Numéro du roll</label><input id="nNum" placeholder="ex. R-012" autocapitalize="characters"><button class="gros" onclick="var v=document.getElementById(\'nNum\').value.trim().toUpperCase();if(v){if(/^\\d+$/.test(v))v=\'R-\'+v.padStart(3,\'0\');location.search=\'?r=\'+encodeURIComponent(v);}">Ouvrir</button><div class="s">Le plus simple : scanner l\'étiquette du roll avec l\'appareil photo.</div></div>'+(MOI&&aRole('chauffeur')?'<button class="gros" onclick="jeSuisChez()">📍 Je suis chez un client…</button><button class="gros v" onclick="dechargerTout()">🏭 Je suis à la BdL : vider mon camion</button>':'')+(MOI&&aRole('laveur')?'<button class="gros v" onclick="viderRafale()">🌀 Vider au tunnel en rafale<div style="font-size:14px;font-weight:600">scannez tous les chariots à la suite</div></button><button class="gros" style="background:#fff;color:#1f2a35;border:2px solid #1f2a35" onclick="viderParNumeros()">⌨ Vider au tunnel par numéros<div style="font-size:14px;font-weight:600">étiquettes abîmées : tapez les numéros à la suite</div></button>':'');
+  var h=(garde?$('main').innerHTML:'')+'<div class="carte"><label>Numéro du roll</label><input id="nNum" placeholder="ex. R-012" autocapitalize="characters"><button class="gros" onclick="var v=document.getElementById(\'nNum\').value.trim().toUpperCase();if(v){if(/^\\d+$/.test(v))v=\'R-\'+v.padStart(3,\'0\');location.search=\'?r=\'+encodeURIComponent(v);}">Ouvrir</button><div class="s">Le plus simple : scanner l\'étiquette du roll avec l\'appareil photo.</div></div>'+(MOI&&aRole('chauffeur')?'<button class="gros" onclick="jeSuisChez()">📍 Je suis chez un client…</button><button class="gros v" onclick="dechargerTout()">🏭 Je suis à la BdL : vider mon camion</button>':'')+(MOI&&aRole('laveur')?'<button class="gros v" onclick="viderRafale()">🌀 Vider au tunnel en rafale<div style="font-size:14px;font-weight:600">scannez tous les chariots à la suite</div></button><button class="gros" style="background:#fff;color:#1f2a35;border:2px solid #1f2a35" onclick="viderParNumeros()">⌨ Vider au tunnel par numéros<div style="font-size:14px;font-weight:600">étiquettes abîmées : tapez les numéros à la suite</div></button>':'')+(MOI&&aRole('maintenance')?'<button class="gros g" onclick="controleMaintenance()">🔧 Contrôle maintenance<div style="font-size:14px;font-weight:600">chariots à vérifier / rangés</div></button>':'');
   $('main').innerHTML=h;
 }
 function choisirMoi(suite){
@@ -429,6 +429,43 @@ async function majHS(I){
   }
 }
 function bouton(txt,cls,fn){var b=document.createElement('button');b.className='gros '+(cls||'');b.textContent=txt;b.onclick=fn;$('acts').appendChild(b);}
+async function controleMaintenance(){
+  if(!MOI)return choisirMoi(controleMaintenance);
+  $('main').innerHTML='<div class="carte">🔧 Chargement des chariots en maintenance…</div>';
+  var l;
+  try{var r=await sb.rpc('roll_hs_liste');if(r.error)throw r.error;l=r.data||[];}
+  catch(e){$('main').innerHTML='<div class="carte alerte">Pas de réseau : '+esc(e.message||e)+'</div><button class="gros g" onclick="controleMaintenance()">Réessayer</button>';return;}
+  var h='<div class="carte"><div style="font-size:20px;font-weight:800">🔧 Contrôle maintenance</div><div class="s">'+l.length+' chariot'+(l.length>1?'s':'')+' en maintenance</div></div>';
+  if(!l.length)h+='<div class="carte ok">Aucun chariot en maintenance. 👍</div>';
+  l.forEach(function(x){
+    var rg=x.range;
+    var statut=rg?'<div style="color:#2e7d32;font-weight:700;margin-top:4px">✅ Rangé par '+esc(rg.par||'?')+' le '+esc(fmtQ(rg.quand))+'</div>':'<div style="color:#b26a00;font-weight:700;margin-top:4px">⏳ Pas encore rangé par le laveur</div>';
+    h+='<div class="carte"><div style="font-size:19px;font-weight:800">'+esc(x.numero)+'</div>'+
+      (x.motif?'<div>« '+esc(x.motif)+' »</div>':'')+
+      '<div class="s">En maintenance depuis le '+esc(fmtQ(x.depuis))+(x.par?' (signalé par '+esc(x.par)+')':'')+'</div>'+
+      statut+
+      '<button class="gros" style="background:#fff;color:#b3261e;border:2px solid #b3261e;margin-top:8px" data-ano="'+esc(x.numero)+'">⚠ Anomalie : marqué rangé mais introuvable</button>'+
+      '<button class="gros v" data-lever="'+esc(x.numero)+'">✅ Réparé : remettre en service</button></div>';
+  });
+  h+='<button class="gros g" onclick="controleMaintenance()">🔄 Rafraîchir</button><button class="gros g" onclick="demanderNumero()">← Retour</button>';
+  $('main').innerHTML=h;
+  $('main').querySelectorAll('[data-ano]').forEach(function(b){b.onclick=async function(){
+    var num=b.getAttribute('data-ano');
+    if(!confirm(num+' : tu confirmes qu\'il est marqué rangé mais introuvable ?\n\nUne anomalie sera enregistrée.'))return;
+    b.disabled=true;b.textContent='⏳…';
+    try{var r=await sb.rpc('roll_anomalie_maintenance',{p_numero:num,p_personne:MOI.id,p_code:MOI.code,p_detail:null});if(r.error)throw r.error;if(!r.data.ok)throw new Error(r.data.error);
+      if(navigator.vibrate)navigator.vibrate(120);alert('⚠ Anomalie enregistrée pour '+num+'.');controleMaintenance();}
+    catch(e){alert('Erreur : '+(e.message||e));b.disabled=false;b.textContent='⚠ Anomalie : marqué rangé mais introuvable';}
+  };});
+  $('main').querySelectorAll('[data-lever]').forEach(function(b){b.onclick=async function(){
+    var num=b.getAttribute('data-lever');
+    if(!confirm(num+' est réparé et peut être réutilisé ?\n\n(Le bon GMAO sera marqué terminé.)'))return;
+    b.disabled=true;b.textContent='⏳…';
+    try{var r=await sb.rpc('roll_hs_lever',{p_numero:num,p_personne:MOI.id,p_code:MOI.code});if(r.error)throw r.error;if(!r.data.ok)throw new Error(r.data.error);
+      if(navigator.vibrate)navigator.vibrate(120);controleMaintenance();}
+    catch(e){alert('Erreur : '+(e.message||e));b.disabled=false;b.textContent='✅ Réparé : remettre en service';}
+  };});
+}
 // Une personne peut avoir plusieurs postes (ex. « atelier,laveur ») ; Bureau = tous les boutons.
 function aRole(x){var l=String(MOI.role||'').split(',');return l.indexOf(x)>=0||l.indexOf('bureau')>=0;}
 function libRoles(r){return String(r||'').split(',').map(function(x){return ROLES[x]||x;}).join(' + ');}
