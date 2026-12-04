@@ -1873,7 +1873,9 @@ async function chariotsClient(c) {
   const cam = tous.filter(x => x.etat === 'chauffeur').map(x => Object.assign({ ou: '🚚 dans le camion' }, x));
   try { const r2 = await rollRpc('roll_client', { p_client: c.client }); ((r2 && r2.livres_auj) || []).forEach(x => { if (!cam.some(y => y.numero === x.numero)) cam.push(Object.assign({ ou: '✅ livré aujourd\'hui' }, x)); }); } catch (e) {}
   const saisiJour = contenuDuJour(c);
-  const duJour = soustraireContenu(saisiJour, tous.map(x => x.note));   // pas encore dans un chariot
+  let _contenuCh = tous.map(x => x.note);   // repli si pas de réseau
+  try { const _rc = await rollRpc('roll_contenu_chariots_jour', { p_client: c.client }); if (_rc && Array.isArray(_rc)) _contenuCh = _rc; } catch (e) {}
+  const duJour = soustraireContenu(saisiJour, _contenuCh);   // pas encore dans un chariot (inclut les chariots déjà partis / livrés aujourd'hui)
   const bt = 'width:100%;margin-top:8px;font-size:17px;padding:12px;border-radius:12px;font-weight:700;';
   f.innerHTML = '<div style="background:#fff;border-radius:18px;padding:18px 20px;width:100%;max-width:520px;max-height:90vh;overflow:auto">' +
     '<div style="font-size:22px;font-weight:800">🧺 Chariots prêts — ' + rollEsc(c.client) + '</div>' +
