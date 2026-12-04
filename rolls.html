@@ -70,8 +70,10 @@ function urlClient(c){return location.href.split('#')[0].replace(/[^\/]*$/,'')+'
 function urlRoll(n){return location.href.split('#')[0].replace(/[^\/]*$/,'')+'roll.html?r='+encodeURIComponent(n);}
 async function charger(){ROLLS=await q(sb.from('rolls').select('*').eq('actif',true).order('numero'));PERS=await q(sb.from('rolls_personnes').select('*').order('nom'));}
 var VUES={};
-async function route(){var v=(location.hash||'#liste').slice(1).split('/')[0];document.querySelectorAll('header a').forEach(function(a){a.classList.toggle('on',a.id==='n-'+v);});
-  try{await charger();await (VUES[v]||VUES.liste)();}catch(e){$('main').innerHTML='<div class="carte" style="color:var(--rouge)">Erreur : '+esc(e.message||e)+'</div>';}}
+var SEQ=0;
+async function route(){var mon=++SEQ;var v=(location.hash||'#liste').slice(1).split('/')[0];document.querySelectorAll('header a').forEach(function(a){a.classList.toggle('on',a.id==='n-'+v);});
+  try{await charger();if(mon!==SEQ)return;await (VUES[v]||VUES.liste)();}catch(e){if(mon===SEQ)$('main').innerHTML='<div class="carte" style="color:var(--rouge)">Erreur : '+esc(e.message||e)+'</div>';}
+  if(mon!==SEQ)return route();}
 window.addEventListener('hashchange',route);
 
 var filtre='',rechMem='',coches={};
