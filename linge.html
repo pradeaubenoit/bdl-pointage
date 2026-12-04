@@ -602,10 +602,8 @@ function afficherOperateur() {
 }
 function escL(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function setOperateur(nom) {
-  const avant = lire(CLE_OP, '');
+  // « qui saisit » (attribution de la saisie) — indépendant de l'identité Rolls de la tablette (code chariots)
   ecrire(CLE_OP, nom); afficherOperateur();
-  // changement de personne : son code chariots lui sera redemandé au prochain chariot
-  if (sansAccent(nom) !== sansAccent(avant)) { try { localStorage.removeItem(CLE_ROLL_ID); } catch (e) {} }
 }
 /* Choix de l'opérateur = liste de prénoms (atelier) à toucher, obligatoire. Repli en saisie libre si pas de réseau. */
 async function ouvrirChoixOperateur(apres) {
@@ -2143,22 +2141,18 @@ async function deplacerLinge(c, ancien, contenu, question) {
   } catch (e) { toast('Pas de réseau : réessayez.', true); }
 }
 async function rollIdentite(numero) {
+  // Identité Rolls de la tablette (pour signer les scans chariot) : choisie UNE fois, indépendante de « qui saisit ».
   let id = lire(CLE_ROLL_ID, null);
-  const opNom = sansAccent(lire(CLE_OP, '') || '');
-  if (id && opNom && !sansAccent(id.nom).includes(opNom) && !opNom.includes(sansAccent(id.nom))) { try { localStorage.removeItem(CLE_ROLL_ID); } catch (e) {} id = null; }   // la personne a changé
   if (id) return id;
   const info = await rollRpc('roll_info', { p_numero: numero });
   const ps = ((info && info.personnes) || []).filter(p => /atelier|bureau/.test(p.role || ''));
   if (!ps.length) { toast('Aucune personne « Atelier » dans les rolls (page bureau → Personnes).', true); return null; }
-  const op = String(lire(CLE_OP, '') || '').toLowerCase();
-  let p = ps.find(x => String(x.nom).toLowerCase() === op) || (ps.length === 1 ? ps[0] : null);
-  if (!p) { const n = prompt('Rolls — qui utilise cette tablette ?\n' + ps.map((x, i) => (i + 1) + '. ' + x.nom).join('\n') + '\n\nTapez le numéro :'); p = ps[(parseInt(n) || 0) - 1]; if (!p) return null; }
+  let p = ps.length === 1 ? ps[0] : null;
+  if (!p) { const n = prompt('Rolls — qui enregistre les chariots sur cette tablette ?\n' + ps.map((x, i) => (i + 1) + '. ' + x.nom).join('\n') + '\n\nTapez le numéro :'); p = ps[(parseInt(n) || 0) - 1]; if (!p) return null; }
   const code = prompt('Rolls — code à 4 chiffres de « ' + p.nom + ' » (une seule fois sur cette tablette) :');
   if (!code) return null;
   id = { id: p.id, nom: p.nom, code: code.trim() };
   ecrire(CLE_ROLL_ID, id);
-  // La personne choisie devient aussi « qui saisit » (bouton en haut à droite) : plus de redemande à chaque chariot
-  if (sansAccent(lire(CLE_OP, '') || '') !== sansAccent(p.nom)) { ecrire(CLE_OP, p.nom); try { afficherOperateur(); } catch (e) {} }
   return id;
 }
 async function rollEnvoyer(x, essai) {
