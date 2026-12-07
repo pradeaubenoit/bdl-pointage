@@ -430,7 +430,7 @@ async function ficheClient(c){
   mine.forEach(function(r){if(r.etat==='client')grp.client.push(r);else if(r.etat==='pret'||r.etat==='chauffeur')grp.route.push(r);else if(r.etat==='retour')grp.retour.push(r);else if(r.etat==='sale')grp.sale.push(r);});
   var p2=function(n){return String(n).padStart(2,'0');},d=new Date(),auj=d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
   var vid=[];try{vid=(await q(sb.rpc('roll_vidages_jour',{p_date:auj}))||[]).filter(function(x){return nrmc(x.client)===nrmc(c);});}catch(e){}
-  var li=function(arr,age){return arr.length?arr.slice().sort(function(a,b){return jours(b.maj_le)-jours(a.maj_le);}).map(function(r){var j=jours(r.maj_le);return '<span class="'+(age&&j>=SEUIL_J?'vieux':'')+'" style="display:inline-block;margin:2px 8px 2px 0">'+esc(r.numero)+(age?' <span class="s">('+j+'j)</span>':'')+'</span>';}).join(''):'<span class="s">—</span>';};
+  var li=function(arr,age){return arr.length?arr.slice().sort(function(a,b){return jours(b.maj_le)-jours(a.maj_le);}).map(function(r){var j=jours(r.maj_le);return '<span class="'+(age&&j>=SEUIL_J?'vieux':'')+'" style="display:inline-flex;align-items:center;gap:5px;margin:3px 10px 3px 0">'+esc(r.numero)+(age?' <span class="s">('+j+'j)</span>':'')+' <button class="btn" data-purge="'+r.id+'" data-num="'+esc(r.numero)+'" title="Purger (remettre à vide, sans vidage)" style="padding:0 6px;font-size:12px">🧹</button></span>';}).join(''):'<span class="s">—</span>';};
   var fant=mine.filter(function(r){return jours(r.maj_le)>=SEUIL_J;}).sort(function(a,b){return jours(b.maj_le)-jours(a.maj_le);});
   box.innerHTML='<div class="carte"><h2 style="margin-top:0">🔎 '+esc(c)+'</h2>'+
     '<div class="s" style="margin-bottom:10px"><b>'+mine.length+'</b> chariot(s) rattaché(s) (hors vides) &nbsp;·&nbsp; <b>'+vid.length+'</b> lavé(s) aujourd\'hui au tunnel</div>'+
@@ -440,9 +440,22 @@ async function ficheClient(c){
     '<div style="margin:6px 0">🚚 En route vers lui — '+grp.route.length+'<br>'+li(grp.route,false)+'</div>'+
     '<div style="margin:6px 0">↩ En retour — '+grp.retour.length+'<br>'+li(grp.retour,false)+'</div>'+
     '<div style="margin:6px 0">🏭 Sale à la BdL (pas encore vidé) — '+grp.sale.length+'<br>'+li(grp.sale,true)+'</div>'+
-    (fant.length?'<hr><div style="margin:8px 0;color:#b00"><b>⚠ '+fant.length+' chariot(s) fantôme(s) possible(s)</b> — dehors depuis ≥ '+SEUIL_J+' j, jamais purgés :<br>'+fant.map(function(r){return esc(r.numero)+' ('+jours(r.maj_le)+'j · '+esc(ETATS[r.etat]||r.etat)+')';}).join(', ')+'</div>':'')+
+    (fant.length?'<hr><div style="margin:8px 0;color:#b00"><b>⚠ '+fant.length+' chariot(s) fantôme(s) possible(s)</b> — dehors depuis ≥ '+SEUIL_J+' j, jamais purgés :<br>'+fant.map(function(r){return '<span style="display:inline-flex;align-items:center;gap:5px;margin:3px 10px 3px 0;color:#b00">'+esc(r.numero)+' <span class="s">('+jours(r.maj_le)+'j · '+esc(ETATS[r.etat]||r.etat)+')</span> <button class="btn" data-purge="'+r.id+'" data-num="'+esc(r.numero)+'" title="Purger" style="padding:0 6px;font-size:12px">🧹 Purger</button></span>';}).join('')+'</div>':'')+
     '</div>';
+  box.querySelectorAll('[data-purge]').forEach(function(b){b.onclick=function(){purgerChariot(b.dataset.purge,b.dataset.num,c);};});
   box.scrollIntoView({behavior:'smooth',block:'start'});
+}
+// Purge silencieuse : le chariot repasse « vide à la BdL » (sans client), SANS vidage/lavage ni facturation. Pour un fantôme ou une erreur.
+async function purgerChariot(id,numero,client){
+  if(!confirm('🧹 Purger '+numero+' ?\n\nLe chariot repasse « vide à la BdL » (sans client), SANS être compté comme un vidage/lavage ni en facturation.\n\nÀ utiliser pour un chariot fantôme ou une erreur — pas pour un vrai passage au tunnel.'))return;
+  var qui='Bureau';try{var u=await sb.auth.getUser();if(u&&u.data&&u.data.user&&u.data.user.email)qui='Bureau ('+u.data.user.email.split('@')[0]+')';}catch(e){}
+  var quand=new Date().toISOString();
+  try{
+    await q(sb.from('rolls_scans').insert({roll_id:id,etape:'purge_bureau',client:null,personne:qui,quand:quand,note:'purge bureau : remis à vide (fantôme / jamais purgé), sans vidage'}));
+    await q(sb.from('rolls').update({etat:'bdl',client:null,personne:qui,maj_le:quand}).eq('id',id));
+    var r=(ROLLS||[]).filter(function(x){return x.id===id;})[0];if(r){r.etat='bdl';r.client=null;r.maj_le=quand;}
+    ficheClient(client);
+  }catch(e){alert('Purge impossible : '+(e.message||e));}
 }
 // Plusieurs postes possibles par personne : enregistrés « atelier,laveur »
 function casesRoles(pref,val){var l=String(val||'').split(',');return Object.keys(ROLES).map(function(k){return '<label style="margin-right:8px;white-space:nowrap"><input type="checkbox" data-rl="'+pref+'" value="'+k+'"'+(l.indexOf(k)>=0?' checked':'')+'> '+ROLES[k]+'</label>';}).join('');}
