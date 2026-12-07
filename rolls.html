@@ -154,10 +154,37 @@ var LISTE_VUE=[];
 function barreLot(){var z=$('rLot');if(!z)return;var ids=Object.keys(coches).filter(function(id){return ROLLS.some(function(r){return r.id===id;});});
   if(!ids.length){z.style.display='none';return;}z.style.display='block';
   z.innerHTML='<b>'+ids.length+' coché'+(ids.length>1?'s':'')+'</b> : '+
+    '<button class="btn p" data-lot="charge">🚚 Charger dans un camion…</button><div style="height:8px"></div><span class="s" style="color:#cfd8e0">Corrections d\'état :</span> '+
     '<button class="btn" data-lot="livre">🚚 Livré chez leur client</button> <button class="btn" data-lot="repris">↩ Repris chez leur client</button> '+
     '<button class="btn" data-lot="rentre">🏭 Déchargé à la BdL (sale)</button> <button class="btn" data-lot="vide">🌀 Vidé au tunnel</button> '+
     '<button class="btn" data-lot="tout">🔁 Livré + repris + déchargé</button> <button class="btn" data-lot="ratt">🌀 Leur dernier vidage était un rattrapage (oubli du laveur)</button> <button class="btn" data-lot="aucun" style="background:transparent;color:#cfd8e0;border-color:#cfd8e0">Décocher</button>';
-  z.querySelectorAll('[data-lot]').forEach(function(b){b.onclick=function(){var e=b.dataset.lot;if(e==='aucun'){coches={};VUES.liste();return;}if(e==='ratt')return marquerRattrapage(ids);corrigerLot(ids,e);};});}
+  z.querySelectorAll('[data-lot]').forEach(function(b){b.onclick=function(){var e=b.dataset.lot;if(e==='aucun'){coches={};VUES.liste();return;}if(e==='ratt')return marquerRattrapage(ids);if(e==='charge')return chargerLot(ids);corrigerLot(ids,e);};});}
+// 🚚 Charger plusieurs chariots dans le camion d'un chauffeur (chauffeur absent au scan) — bureau
+async function chargerLot(ids){
+  var liste=ROLLS.filter(function(r){return ids.indexOf(r.id)>=0;});
+  var sansCli=liste.filter(function(r){return !r.client;});
+  if(sansCli.length){alert(sansCli.map(function(r){return r.numero;}).join(', ')+' : pas de client. Décochez-les (ou indiquez leur client dans leur fiche) avant de charger.');return;}
+  var ch;try{ch=await q(sb.from('rolls_personnes').select('id,nom,role').eq('actif',true));}catch(e){alert('Liste des chauffeurs indisponible : '+(e.message||e));return;}
+  ch=ch.filter(function(p){return /chauffeur/i.test(p.role||'');}).sort(function(a,b){return String(a.nom).localeCompare(String(b.nom),'fr');});
+  if(!ch.length){alert('Aucun chauffeur dans la liste des personnes.');return;}
+  var ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50';
+  ov.innerHTML='<div style="background:#fff;color:var(--txt);border-radius:12px;padding:18px;max-width:460px;width:92%"><div style="font-weight:800;font-size:18px;margin-bottom:6px">🚚 Charger '+liste.length+' chariot(s) dans le camion de…</div><div class="s" style="margin-bottom:12px">'+liste.map(function(r){return esc(r.numero)+' ('+esc(r.client)+')';}).join(', ')+'</div><div id="chBtns" style="display:flex;flex-wrap:wrap;gap:8px"></div><button class="btn" id="chAnn" style="margin-top:14px">Annuler</button></div>';
+  document.body.appendChild(ov);
+  var box=ov.querySelector('#chBtns');
+  ch.forEach(function(p){var b=document.createElement('button');b.className='btn p';b.textContent=p.nom;b.onclick=function(){ov.remove();faireChargeLot(liste,p);};box.appendChild(b);});
+  ov.querySelector('#chAnn').onclick=function(){ov.remove();};
+  ov.onclick=function(e){if(e.target===ov)ov.remove();};
+}
+async function faireChargeLot(liste,chauffeur){
+  if(!confirm('Charger ces '+liste.length+' chariot(s) dans le camion de '+chauffeur.nom+' ?\n\n'+liste.map(function(r){return r.numero+' ('+r.client+')';}).join('\n')))return;
+  var quand=new Date().toISOString();
+  var scans=liste.map(function(r){return {roll_id:r.id,etape:'charge',client:r.client,personne:chauffeur.nom,personne_id:chauffeur.id,quand:quand,note:'chargé par le bureau (chauffeur absent au scan)'};});
+  try{
+    await q(sb.from('rolls_scans').insert(scans));
+    await q(sb.from('rolls').update({etat:'chauffeur',personne:chauffeur.nom,maj_le:quand}).in('id',liste.map(function(r){return r.id;})));
+    coches={};alert('✓ '+liste.length+' chariot(s) chargé(s) dans le camion de '+chauffeur.nom+'.');route();
+  }catch(e){alert('Chargement impossible : '+(e.message||e));}
+}
 // Vidages faits par le bureau sous le nom d'un laveur : on les marque « rattrapage » pour qu'ils comptent comme incident laveur
 async function marquerRattrapage(ids){
   if(!confirm(ids.length+' chariot(s) : leur DERNIER « vidé au tunnel » était un rattrapage du bureau (le laveur ne l\'avait pas scanné) ?'))return;
