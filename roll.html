@@ -686,9 +686,19 @@ function dejaFait(etape,client){
   return false;
 }
 // 🌀 Crée l'étiquette d'un client à l'atelier quand le Laveur vide son chariot sale (indépendant du bouton « fait » du plan de travail)
-function laveScanAtelier(client){
+function laveScanAtelier(client,numero){
   if(!client)return;
   try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'laveScan',date:jourIso(),client:client})}).catch(function(){});}catch(e){}
+  verifierClientSurveille(client,numero);   // 🔔 client surveillé → e-mail à Benoît au vidage au tunnel
+}
+async function verifierClientSurveille(client,numero){
+  if(!client)return;
+  try{
+    var r=await sb.rpc('roll_surveille_check',{p_client:client});
+    if(r&&!r.error&&r.data===true){
+      try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'clientSurveille',numero:numero||'',client:client,operateur:(MOI&&MOI.nom)||'?',quand:new Date().toISOString()})}).catch(function(){});}catch(e){}
+    }
+  }catch(e){}
 }
 // 🧺 Compte des chariots vidés par client pendant la session (pour afficher « X sur total »)
 var VIDES_CLIENT={};
@@ -734,7 +744,7 @@ async function scan(etape,client,note){
     if(r.error)throw r.error;
     // 🌀 Chariot SALE vidé au tunnel → on crée l'étiquette du client à l'atelier (sans dépendre du bouton « fait » du plan de travail)
     var videClient=(etape==='vide'&&INFO&&INFO.client&&(INFO.etat==='sale'||INFO.etat==='retour'||INFO.etat==='client'))?INFO.client:null;
-    if(videClient){laveScanAtelier(videClient);VIDES_CLIENT[nrm(videClient)]=(VIDES_CLIENT[nrm(videClient)]||0)+1;}
+    if(videClient){laveScanAtelier(videClient,INFO.numero);VIDES_CLIENT[nrm(videClient)]=(VIDES_CLIENT[nrm(videClient)]||0)+1;}
     if(!r.data.ok){if(/code/i.test(r.data.error)){alert('Code incorrect. Retapez votre code.');MOI=null;try{localStorage.removeItem('roll_moi');}catch(e){}majMoi();return choisirMoi();}throw new Error(r.data.error);}
     try{var _av=r.data.avant||{};if(etape==='livre'&&_av.client&&client&&nrm(_av.client)!==nrm(client)){
       fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'incoherenceLivraison',numero:INFO.numero,clientRegistre:_av.client,clientLivre:client,chauffeur:(MOI&&MOI.nom)||'?'})}).catch(function(){});}}catch(e){}   // \u26a0\ufe0f livr\u00e9 \u00e0 un client != client enregistr\u00e9 : alerte Beno\u00eet (etiquette en double ?)
@@ -1062,7 +1072,7 @@ async function chargerListe(l,prog,mode){var ok=0,ko=[],etape=mode==='vide'?'vid
   for(var i=0;i<l.length;i++){prog(i+1,l.length);
     if(etape==='charge'&&l[i].c){ if(!(await verifMauvaisJour(l[i].c)))continue; }   // bon pour un autre jour et le chauffeur refuse : on ne charge pas ce chariot
     try{var r=await sb.rpc('roll_scan',{p_numero:l[i].n,p_personne:MOI.id,p_code:MOI.code,p_etape:etape,p_client:null,p_note:l[i].note||null});if(r.error)throw r.error;
-      if(!r.data.ok){if(/code/i.test(r.data.error)){fermerScanner();alert('Code incorrect. Retapez votre code.');MOI=null;try{localStorage.removeItem('roll_moi');}catch(e){}return choisirMoi();}throw new Error(r.data.error);}ok++;if(etape==='vide'&&l[i].c)laveScanAtelier(l[i].c);}catch(e){if(estReseau(e)&&mettreEnAttente(l[i].n,etape,l[i].c||null))ok++;else ko.push(l[i].n);}}
+      if(!r.data.ok){if(/code/i.test(r.data.error)){fermerScanner();alert('Code incorrect. Retapez votre code.');MOI=null;try{localStorage.removeItem('roll_moi');}catch(e){}return choisirMoi();}throw new Error(r.data.error);}ok++;if(etape==='vide'&&l[i].c)laveScanAtelier(l[i].c,l[i].n);}catch(e){if(estReseau(e)&&mettreEnAttente(l[i].n,etape,l[i].c||null))ok++;else ko.push(l[i].n);}}
   fermerScanner();fermerNumero();if(ko.length)alert('⚠ Pas enregistrés (réseau ?) : '+ko.join(', ')+'\n\nScannez-les à nouveau.');
   if(etape==='vide'){$('main').innerHTML='<div class="carte ok">✓ '+ok+' chariot'+(ok>1?'s':'')+' vidé'+(ok>1?'s':'')+' au tunnel : ils sont libres</div><button class="gros v" onclick="viderRafale()">🌀 Vider d\'autres chariots en rafale</button><button class="gros" style="background:#fff;color:#1f2a35;border:2px solid #1f2a35" onclick="viderParNumeros()">⌨ Vider d\'autres chariots par numéros</button>';return;}
   if(ok)poserCharge(true);

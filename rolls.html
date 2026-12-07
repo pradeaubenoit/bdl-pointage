@@ -43,7 +43,7 @@ input,select{font-size:15px;padding:8px 10px;border:1px solid var(--ligne);borde
 </style>
 </head>
 <body>
-<header class="noprint"><b>🧺 Rolls BdL</b><a href="#liste" id="n-liste">Rolls</a><a href="#clients" id="n-clients">Par client</a><a href="#personnes" id="n-personnes">Personnes</a><a href="#etiquettes" id="n-etiquettes">Étiquettes QR</a><a href="#qrclients" id="n-qrclients">QR clients</a><a href="#tournees" id="n-tournees">Tournées</a><a href="#vidages" id="n-vidages">🌀 Vidages laveur</a><a href="#incidents" id="n-incidents">⚠ Incidents</a><a href="#maintenance" id="n-maintenance">🔧 Maintenance</a><a href="#controle" id="n-controle">🔎 Contrôle chauffeurs</a></header>
+<header class="noprint"><b>🧺 Rolls BdL</b><a href="#liste" id="n-liste">Rolls</a><a href="#clients" id="n-clients">Par client</a><a href="#personnes" id="n-personnes">Personnes</a><a href="#etiquettes" id="n-etiquettes">Étiquettes QR</a><a href="#qrclients" id="n-qrclients">QR clients</a><a href="#tournees" id="n-tournees">Tournées</a><a href="#vidages" id="n-vidages">🌀 Vidages laveur</a><a href="#incidents" id="n-incidents">⚠ Incidents</a><a href="#maintenance" id="n-maintenance">🔧 Maintenance</a><a href="#surveilles" id="n-surveilles">🔔 À surveiller</a><a href="#controle" id="n-controle">🔎 Contrôle chauffeurs</a></header>
 <div id="login" class="carte" style="display:none"><h2>Connexion</h2><div class="s">Même compte que la GMAO.</div><input id="lE" type="email" placeholder="E-mail"><input id="lP" type="password" placeholder="Mot de passe"><button class="btn p" id="lOk">Se connecter</button><div id="lErr" class="s" style="color:var(--rouge)"></div></div>
 <main id="main"></main>
 <script>
@@ -447,6 +447,31 @@ VUES.qrclients=async function(){
   $('qcT').onclick=function(){noms.forEach(function(n){coche[n]=true;});liste();planche();};
   $('qcR').onclick=function(){coche={};liste();planche();};
   $('qcP').onclick=function(){if(!noms.some(function(n){return coche[n];})){alert('Cochez au moins un client');return;}window.print();};
+  liste();
+};
+/* ---------- CLIENTS À SURVEILLER : e-mail à Benoît quand leur chariot est vidé au tunnel ---------- */
+VUES.surveilles=async function(){
+  $('main').innerHTML='<div class="carte noprint"><h1 style="margin-top:0">🔔 Clients à surveiller</h1>'
+    +'Quand un chariot d\'un de ces clients est <b>vidé au tunnel</b>, Benoît reçoit un e-mail (pratique pour un nouveau client). Le client reste surveillé tant que tu ne le retires pas.'
+    +'<div style="margin:12px 0;padding:10px;background:var(--bleu2);border-radius:8px">Ajouter : <input id="svN" list="svClients" placeholder="Nom du client…" style="width:260px"> <button class="btn p" id="svA">+ Surveiller</button><datalist id="svClients"></datalist></div>'
+    +'<div id="svL" class="s">Chargement…</div></div>';
+  var noms=[];
+  try{var d=await (await fetch(LINGE_API+'?action=catalogue')).json();noms=(d.catalogue||[]).map(function(c){return c.client;}).filter(Boolean);}catch(e){}
+  try{noms=noms.concat((await q(sb.from('rolls_clients').select('nom'))).map(function(x){return x.nom;}));}catch(e){}
+  noms=Array.from(new Set(noms)).sort(function(a,b){return a.localeCompare(b,'fr');});
+  if($('svClients'))$('svClients').innerHTML=noms.map(function(n){return '<option value="'+esc(n)+'">';}).join('');
+  async function liste(){
+    var l;try{l=await q(sb.from('rolls_clients_surveilles').select('client,ajoute_le,par').eq('actif',true).order('client'));}
+    catch(e){$('svL').innerHTML='<div style="color:var(--rouge)">Erreur : '+esc(e.message||e)+'</div>';return;}
+    if(!l||!l.length){$('svL').innerHTML='<div class="s">Aucun client surveillé pour l\'instant.</div>';return;}
+    $('svL').innerHTML='<table><thead><tr><th>Client</th><th>Depuis</th><th>Ajouté par</th><th class="noprint"></th></tr></thead><tbody>'
+      +l.map(function(x){return '<tr><td><b>'+esc(x.client)+'</b></td><td class="s">'+esc(fmtQ(x.ajoute_le))+'</td><td class="s">'+esc(x.par||'')+'</td><td class="noprint"><button class="btn" data-sv="'+esc(x.client)+'">Retirer</button></td></tr>';}).join('')
+      +'</tbody></table>';
+    document.querySelectorAll('[data-sv]').forEach(function(b){b.onclick=async function(){var c=b.dataset.sv;if(!confirm('Ne plus surveiller « '+c+' » ?'))return;try{await q(sb.from('rolls_clients_surveilles').update({actif:false}).eq('client',c));liste();}catch(e){alert('Impossible : '+(e.message||e));}};});
+  }
+  $('svA').onclick=async function(){var n=($('svN').value||'').trim().replace(/\s+/g,' ');if(!n)return;
+    try{await q(sb.from('rolls_clients_surveilles').upsert({client:n,actif:true,par:'Bureau'},{onConflict:'client'}));$('svN').value='';liste();}
+    catch(e){alert('Ajout impossible : '+(e.message||e));}};
   liste();
 };
 /* ---------- INCIDENTS : lus dans les notes des scans (aucune saisie en plus) ---------- */
