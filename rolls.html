@@ -452,8 +452,8 @@ async function purgerChariot(id,numero,client){
   var quand=new Date().toISOString();
   try{
     await q(sb.from('rolls_scans').insert({roll_id:id,etape:'purge_bureau',client:null,personne:qui,quand:quand,note:'purge bureau : remis à vide (fantôme / jamais purgé), sans vidage'}));
-    await q(sb.from('rolls').update({etat:'bdl',client:null,personne:qui,maj_le:quand}).eq('id',id));
-    var r=(ROLLS||[]).filter(function(x){return x.id===id;})[0];if(r){r.etat='bdl';r.client=null;r.maj_le=quand;}
+    await q(sb.from('rolls').update({etat:'bdl',client:null,personne:qui,maj_le:quand,purge_le:quand}).eq('id',id));
+    var r=(ROLLS||[]).filter(function(x){return x.id===id;})[0];if(r){r.etat='bdl';r.client=null;r.maj_le=quand;r.purge_le=quand;}
     ficheClient(client);
   }catch(e){alert('Purge impossible : '+(e.message||e));}
 }
@@ -654,14 +654,17 @@ VUES.incidents=async function(){
       var n=Object.keys(set);if(n.length===1)x.qui={sur:n,info:'au tunnel le '+dts.join(', ')+' (planning)'};else if(n.length)x.qui={prob:n,info:'au tunnel le '+dts.join(', ')+' (planning)'};}});
   var parS={};l.forEach(function(x){(x.qui.sur||[]).forEach(function(n){var o=parS[n]=parS[n]||{s:0,p:0};o.s++;});(x.qui.prob||[]).forEach(function(n){var o=parS[n]=parS[n]||{s:0,p:0};o.p++;});});
   var parT={},parP={};l.forEach(function(x){parT[x.t.k]=(parT[x.t.k]||0)+1;var p=x.t.poste;parP[p]=(parP[p]||0)+1;});
+  var reap=(ROLLS||[]).filter(function(r){return r.purge_le&&r.etat!=='bdl'&&new Date(r.maj_le)>new Date(r.purge_le);}).sort(function(a,b){return new Date(b.maj_le)-new Date(a.maj_le);});
   var h='<h1>⚠ Incidents chariots</h1><div class="carte noprint">Période : '+[1,7,30,90].map(function(d){return '<button class="btn'+(d===perInc?' p':'')+'" data-per="'+d+'">'+(d===1?'aujourd\'hui':d+' jours')+'</button>';}).join(' ')+
     ' <button class="btn" onclick="window.print()">🖨 Imprimer</button><div class="s" style="margin-top:6px">Relevés automatiquement à partir des scans : chaque oubli rattrapé (au tunnel, à l\'atelier, chez le client, au bureau) devient une fiche.</div></div>'+
+    (reap.length?'<div class="carte" style="border:2px solid #b00"><b style="color:#b00">♻️ '+reap.length+' chariot(s) purgé(s) réapparu(s)</b><div class="s" style="margin:4px 0 8px">Ces chariots avaient été purgés (remis à vide), puis re-scannés : ils étaient donc <b>encore en circulation</b>. Ils ont <b>repris un circuit normal automatiquement</b>. Vérifie, puis lève la note.</div>'+reap.map(function(r){return '<div style="margin:4px 0" data-reap-row="'+r.id+'">♻️ <b>'+esc(r.numero)+'</b> — purgé le '+fmtQ(r.purge_le)+', re-scanné le '+fmtQ(r.maj_le)+' → '+esc(ETATS[r.etat]||r.etat)+(r.client?' ('+esc(r.client)+')':'')+' <button class="btn" data-reap="'+r.id+'" style="padding:1px 8px">✅ Compris</button></div>';}).join('')+'</div>':'')+
     '<div class="tuiles">'+TYPES_INC.map(function(t){return '<div class="tuile" data-ti="'+t.k+'"><b>'+(parT[t.k]||0)+'</b><span>'+t.ic+' '+esc(t.lib)+'</span></div>';}).join('')+'</div>'+
     '<div class="carte"><b>Par poste :</b> '+(Object.keys(parP).length?Object.keys(parP).sort(function(a,b){return parP[b]-parP[a];}).map(function(p){return esc(p)+' <b>'+parP[p]+'</b>';}).join(' · '):'aucun incident')+'</div>'+
     '<div class="carte"><b>Par salarié :</b> '+(Object.keys(parS).length?Object.keys(parS).sort(function(a,b){return (parS[b].s*2+parS[b].p)-(parS[a].s*2+parS[a].p);}).map(function(n){var o=parS[n];return '<span data-sal="'+esc(n)+'" style="cursor:pointer;white-space:nowrap">'+esc(n)+' <b>'+o.s+'</b>'+(o.p?' <span class="s">(+'+o.p+' possible'+(o.p>1?'s':'')+')</span>':'')+'</span>';}).join(' · '):'—')+
       '<div class="s" style="margin-top:4px">Chiffre en gras = personne identifiée : elle avait le chariot, ou le <b>planning de BdL Admin</b> la place au tunnel ce jour-là. « possibles » = elle était au poste, sans certitude. À vérifier avant toute remarque.'+(API?(planOk||!l.some(function(x){return x.t.k==='laveur';})?'':' <span style="color:var(--orange)">Planning BdL Admin injoignable.</span>'):' <span style="color:var(--orange)">Pour lire le planning : ouvrez une fois BdL Admin dans ce navigateur.</span>')+'</div></div>'+
     '<div class="carte"><table><thead><tr><th>Quand</th><th>Incident</th><th>Chariot</th><th>Client</th><th>En cause</th><th>Détail</th></tr></thead><tbody id="incT"></tbody></table></div>';
   $('main').innerHTML=h;
+  document.querySelectorAll('[data-reap]').forEach(function(b){b.onclick=async function(){try{await q(sb.from('rolls').update({purge_le:null}).eq('id',b.dataset.reap));var r=(ROLLS||[]).filter(function(x){return x.id===b.dataset.reap;})[0];if(r)r.purge_le=null;VUES.incidents();}catch(e){alert('Erreur : '+(e.message||e));}};});
   var filtreT='',filtreS='';
   var cause=function(x){var q2=x.qui||{};if(q2.sur&&q2.sur.length)return '<b>'+esc(q2.sur.join(', '))+'</b>'+(q2.info?'<div class="s">'+esc(q2.info)+'</div>':'');
     if(x.t.k==='laveur')return (q2.prob&&q2.prob.length?'<span class="s">possible : </span>'+esc(q2.prob.join(', '))+(q2.info?' <span class="s">('+esc(q2.info)+')</span>':'')+'<br>':'')+'<button class="btn noprint" style="padding:2px 8px;font-size:12px" data-lav="'+esc(String(x.s.quand).slice(0,10))+'">👤 Indiquer le laveur</button>';if(q2.prob&&q2.prob.length)return '<span class="s">possible : </span>'+esc(q2.prob.join(', '));return '<span class="s">non identifié</span>';};
