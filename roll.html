@@ -429,6 +429,15 @@ async function majHS(I){
   }
 }
 function bouton(txt,cls,fn){var b=document.createElement('button');b.className='gros '+(cls||'');b.textContent=txt;b.onclick=fn;$('acts').appendChild(b);}
+async function changerClientBureau(numero,client){
+  try{
+    var r=await sb.rpc('roll_changer_client',{p_numero:numero,p_personne:MOI.id,p_code:MOI.code,p_client:client});
+    if(r.error)throw r.error;
+    if(!r.data.ok)throw new Error(r.data.error);
+    if(navigator.vibrate)navigator.vibrate(120);
+    afficher('✅ '+esc(numero)+' : client changé → « '+esc(r.data.client)+' »'+(r.data.avant?' (avant : '+esc(r.data.avant)+')':''));
+  }catch(e){ alert('Erreur : '+(e.message||e)); }
+}
 async function controleMaintenance(msg){
   if(!MOI)return choisirMoi(controleMaintenance);
   $('main').innerHTML='<div class="carte">🔧 Chargement des chariots en maintenance…</div>';
@@ -487,6 +496,16 @@ function actions(){
       return;}
     bouton('🧺 Rempli pour un client…','',function(){choisirClient('Rempli pour quel client ?',function(c){scan('rempli',c);});});};
   if(aRole('atelier')&&!rempliApres)bRempli();
+  if(aRole('bureau')&&(I.etat==='retour'||I.etat==='sale')){
+    bouton('🏢 Changer le client (bureau)','g',function(){
+      choisirClient('Nouveau client pour '+I.numero+' (revenu sale'+(I.client?' de « '+I.client+' »':'')+')',function(c){
+        if(!c)return;
+        if(I.client&&nrm(c)===nrm(I.client)){afficher('✓ Déjà « '+esc(c)+' » : rien à changer.');return;}
+        if(!confirm('Changer le client de '+I.numero+' : « '+(I.client||'?')+' » → « '+c+' » ?\n(à faire AVANT le vidage au tunnel)'))return;
+        changerClientBureau(I.numero,c);
+      });
+    });
+  }
   if(aRole('chauffeur')&&ARRET){
     var pourAutre=I.client&&nrm(I.client)!==nrm(ARRET.client)&&(I.etat==='pret'||I.etat==='chauffeur');
     if(pourAutre){
