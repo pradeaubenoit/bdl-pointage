@@ -239,13 +239,16 @@ function choisirAttributionChauffeur(titre,liste){
 // Le linge est parti sans scan (chauffeur absent…) : le bureau déclare les chariots livrés chez le client.
 async function livrerSansScan(client,liste){
   if(!liste||!liste.length)return;
-  if(!confirm('Livré chez « '+client+' » sans scan ?\n\n'+liste.map(function(r){return r.numero+' ('+(ETATS[r.etat]||r.etat).toLowerCase()+')';}).join('\n')+'\n\nCes '+liste.length+' chariot(s) passent « Chez le client ».'))return;
-  var qui='Bureau',quand=new Date().toISOString();
-  try{var u=await sb.auth.getUser();if(u&&u.data&&u.data.user&&u.data.user.email)qui='Bureau ('+u.data.user.email.split('@')[0]+')';}catch(e){}
+  var att=await choisirAttributionChauffeur(liste.length+' chariot(s) : Livré chez « '+client+' » sans scan',liste);
+  if(att===null)return;
+  var qui='Bureau',quiId=null,note='régularisé par le bureau : livré sans scan';
+  if(att==='bureau'){try{var u=await sb.auth.getUser();if(u&&u.data&&u.data.user&&u.data.user.email)qui='Bureau ('+u.data.user.email.split('@')[0]+')';}catch(e){}}
+  else{qui=att.nom;quiId=att.id;note='rattrapage bureau (non scanné par le chauffeur)';}
+  var quand=new Date().toISOString();
   try{
-    await q(sb.from('rolls_scans').insert(liste.map(function(r){return {roll_id:r.id,etape:'livre',client:client,personne:qui,quand:quand,note:'régularisé par le bureau : livré sans scan'};})));
+    await q(sb.from('rolls_scans').insert(liste.map(function(r){return {roll_id:r.id,etape:'livre',client:client,personne:qui,personne_id:quiId,quand:quand,note:note};})));
     await q(sb.from('rolls').update({etat:'client',client:client,personne:qui,maj_le:quand}).in('id',liste.map(function(r){return r.id;})));
-    alert('✓ '+liste.length+' chariot(s) livré(s) chez « '+client+' ».');route();
+    alert('✓ '+liste.length+' chariot(s) livré(s) chez « '+client+' »'+(att==='bureau'?'':' (au nom de '+qui+')')+'.');route();
   }catch(e){alert('Régularisation impossible : '+(e.message||e));}
 }
 // dernier « rempli » du cycle en cours (après le dernier passage au tunnel) : c'est lui qui porte le contenu du chariot
