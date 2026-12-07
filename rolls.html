@@ -176,13 +176,17 @@ async function chargerLot(ids){
   ov.onclick=function(e){if(e.target===ov)ov.remove();};
 }
 async function faireChargeLot(liste,chauffeur){
-  if(!confirm('Charger ces '+liste.length+' chariot(s) dans le camion de '+chauffeur.nom+' ?\n\n'+liste.map(function(r){return r.numero+' ('+r.client+')';}).join('\n')))return;
+  var meme=function(a,b){return String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();};
+  var deja=liste.filter(function(r){return r.etat==='chauffeur'&&meme(r.personne,chauffeur.nom);});   // déjà dans SON camion : on ne recharge pas (évite le doublon)
+  var aFaire=liste.filter(function(r){return !(r.etat==='chauffeur'&&meme(r.personne,chauffeur.nom));});
+  if(!aFaire.length){alert('Déjà dans le camion de '+chauffeur.nom+' : '+deja.map(function(r){return r.numero;}).join(', ')+'.\nRien à charger.');return;}
+  if(!confirm('Charger '+aFaire.length+' chariot(s) dans le camion de '+chauffeur.nom+' ?'+(deja.length?'\n\n('+deja.length+' déjà dans son camion, ignoré'+(deja.length>1?'s':'')+' : '+deja.map(function(r){return r.numero;}).join(', ')+')':'')+'\n\n'+aFaire.map(function(r){return r.numero+' ('+r.client+')';}).join('\n')))return;
   var quand=new Date().toISOString();
-  var scans=liste.map(function(r){return {roll_id:r.id,etape:'charge',client:r.client,personne:chauffeur.nom,personne_id:chauffeur.id,quand:quand,note:'chargé par le bureau (chauffeur absent au scan)'};});
+  var scans=aFaire.map(function(r){return {roll_id:r.id,etape:'charge',client:r.client,personne:chauffeur.nom,personne_id:chauffeur.id,quand:quand,note:'chargé par le bureau (chauffeur absent au scan)'};});
   try{
     await q(sb.from('rolls_scans').insert(scans));
-    await q(sb.from('rolls').update({etat:'chauffeur',personne:chauffeur.nom,maj_le:quand}).in('id',liste.map(function(r){return r.id;})));
-    coches={};alert('✓ '+liste.length+' chariot(s) chargé(s) dans le camion de '+chauffeur.nom+'.');route();
+    await q(sb.from('rolls').update({etat:'chauffeur',personne:chauffeur.nom,maj_le:quand}).in('id',aFaire.map(function(r){return r.id;})));
+    coches={};alert('✓ '+aFaire.length+' chariot(s) chargé(s) dans le camion de '+chauffeur.nom+'.');route();
   }catch(e){alert('Chargement impossible : '+(e.message||e));}
 }
 // Vidages faits par le bureau sous le nom d'un laveur : on les marque « rattrapage » pour qu'ils comptent comme incident laveur
