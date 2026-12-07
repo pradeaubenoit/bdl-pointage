@@ -198,17 +198,37 @@ async function corrigerLot(ids,e){
   var sansCli=liste.filter(function(r){return !r.client;});
   if(e!=='vide'&&sansCli.length){alert(sansCli.map(function(r){return r.numero;}).join(', ')+' : pas de client. Décochez-les (ou indiquez leur client dans leur fiche).');return;}
   var L={livre:'Livré',repris:'Repris',rentre:'Déchargé sale',vide:'Vidé au tunnel'};
-  if(!confirm(liste.length+' chariot(s) : '+etapes.map(function(x){return L[x];}).join(' → ')+'\n\n'+liste.map(function(r){return r.numero+(r.client?' ('+r.client+')':'');}).join('\n')))return;
-  var qui='Bureau';try{var u=await sb.auth.getUser();if(u&&u.data&&u.data.user&&u.data.user.email)qui='Bureau ('+u.data.user.email.split('@')[0]+')';}catch(x){}
+  var att=await choisirAttributionChauffeur(liste.length+' chariot(s) : '+etapes.map(function(x){return L[x];}).join(' → '),liste);
+  if(att===null)return;
+  var qui='Bureau',quiId=null,note='correction du bureau';
+  if(att==='bureau'){try{var u=await sb.auth.getUser();if(u&&u.data&&u.data.user&&u.data.user.email)qui='Bureau ('+u.data.user.email.split('@')[0]+')';}catch(x){}}
+  else{qui=att.nom;quiId=att.id;note='rattrapage bureau (non scanné par le chauffeur)';}
   var EV={livre:'client',repris:'retour',rentre:'sale',vide:'bdl'},t0=Date.now(),scans=[];
-  liste.forEach(function(r){etapes.forEach(function(et,k){scans.push({roll_id:r.id,etape:et,client:et==='vide'?null:r.client,personne:qui,quand:new Date(t0+k*1000).toISOString(),note:'correction du bureau'});});});
+  liste.forEach(function(r){etapes.forEach(function(et,k){scans.push({roll_id:r.id,etape:et,client:et==='vide'?null:r.client,personne:qui,personne_id:quiId,quand:new Date(t0+k*1000).toISOString(),note:note});});});
   try{
     await q(sb.from('rolls_scans').insert(scans));
     var der=etapes[etapes.length-1],quand=new Date(t0+(etapes.length-1)*1000).toISOString();
     if(der==='vide')await q(sb.from('rolls').update({etat:'bdl',client:null,personne:qui,maj_le:quand}).in('id',ids));
     else await q(sb.from('rolls').update({etat:EV[der],personne:qui,maj_le:quand}).in('id',ids));
-    coches={};alert('✓ '+liste.length+' chariot(s) corrigé(s).');route();
+    coches={};alert('✓ '+liste.length+' chariot(s) : '+etapes.map(function(x){return L[x];}).join(' → ')+(att==='bureau'?'':' (au nom de '+qui+')')+'.');route();
   }catch(x){alert('Correction impossible : '+(x.message||x));}
+}
+// Choisit au nom de qui enregistrer une action bureau : un chauffeur (→ apparaît dans sa feuille de route) ou « Bureau ». Renvoie l'objet chauffeur, 'bureau', ou null (annulé).
+function choisirAttributionChauffeur(titre,liste){
+  return new Promise(function(resolve){
+    (async function(){
+      var ch;try{ch=await q(sb.from('rolls_personnes').select('id,nom,role').eq('actif',true));}catch(e){ch=[];}
+      ch=(ch||[]).filter(function(p){return /chauffeur/i.test(p.role||'');}).sort(function(a,b){return String(a.nom).localeCompare(String(b.nom),'fr');});
+      var ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50';
+      ov.innerHTML='<div style="background:#fff;color:var(--txt);border-radius:12px;padding:18px;max-width:460px;width:92%"><div style="font-weight:800;font-size:18px;margin-bottom:6px">'+esc(titre)+'</div>'+(liste&&liste.length?'<div class="s" style="margin-bottom:10px">'+liste.map(function(r){return esc(r.numero)+(r.client?' ('+esc(r.client)+')':'');}).join(', ')+'</div>':'')+'<div class="s" style="margin-bottom:10px">Au nom de qui ? Choisis le <b>chauffeur</b> pour que ça apparaisse dans sa feuille de route.</div><div id="atBtns" style="display:flex;flex-wrap:wrap;gap:8px"></div><div style="margin-top:14px"><button class="btn" id="atBur">🏢 Bureau (moi)</button> <button class="btn" id="atAnn">Annuler</button></div></div>';
+      document.body.appendChild(ov);
+      var box=ov.querySelector('#atBtns');
+      ch.forEach(function(p){var b=document.createElement('button');b.className='btn p';b.textContent='🚚 '+p.nom;b.onclick=function(){ov.remove();resolve(p);};box.appendChild(b);});
+      ov.querySelector('#atBur').onclick=function(){ov.remove();resolve('bureau');};
+      ov.querySelector('#atAnn').onclick=function(){ov.remove();resolve(null);};
+      ov.onclick=function(e){if(e.target===ov){ov.remove();resolve(null);}};
+    })();
+  });
 }
 // Le linge est parti sans scan (chauffeur absent…) : le bureau déclare les chariots livrés chez le client.
 async function livrerSansScan(client,liste){
