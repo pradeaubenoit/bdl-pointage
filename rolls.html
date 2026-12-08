@@ -159,8 +159,20 @@ function barreLot(){var z=$('rLot');if(!z)return;var ids=Object.keys(coches).fil
     '<button class="btn p" data-lot="charge">🚚 Charger dans un camion…</button><div style="height:8px"></div><span class="s" style="color:#cfd8e0">Corrections d\'état :</span> '+
     '<button class="btn" data-lot="livre">🚚 Livré chez leur client</button> <button class="btn" data-lot="repris">↩ Repris chez leur client</button> '+
     '<button class="btn" data-lot="rentre">🏭 Déchargé à la BdL (sale)</button> <button class="btn" data-lot="vide">🌀 Vidé au tunnel</button> '+
-    '<button class="btn" data-lot="tout">🔁 Livré + repris + déchargé</button> <button class="btn" data-lot="ratt">🌀 Leur dernier vidage était un rattrapage (oubli du laveur)</button> <button class="btn" data-lot="aucun" style="background:transparent;color:#cfd8e0;border-color:#cfd8e0">Décocher</button>';
-  z.querySelectorAll('[data-lot]').forEach(function(b){b.onclick=function(){var e=b.dataset.lot;if(e==='aucun'){coches={};VUES.liste();return;}if(e==='ratt')return marquerRattrapage(ids);if(e==='charge')return chargerLot(ids);corrigerLot(ids,e);};});}
+    '<button class="btn" data-lot="tout">🔁 Livré + repris + déchargé</button> <button class="btn" data-lot="ratt">🌀 Leur dernier vidage était un rattrapage (oubli du laveur)</button> <button class="btn" data-lot="purge" style="border-color:#b00;color:#ffd0d0">🧹 Purger (remettre à vide)</button> <button class="btn" data-lot="aucun" style="background:transparent;color:#cfd8e0;border-color:#cfd8e0">Décocher</button>';
+  z.querySelectorAll('[data-lot]').forEach(function(b){b.onclick=function(){var e=b.dataset.lot;if(e==='aucun'){coches={};VUES.liste();return;}if(e==='ratt')return marquerRattrapage(ids);if(e==='charge')return chargerLot(ids);if(e==='purge')return purgerLot(ids);corrigerLot(ids,e);};});}
+async function purgerLot(ids){
+  var liste=ROLLS.filter(function(r){return ids.indexOf(r.id)>=0;});
+  if(!liste.length)return;
+  if(!confirm('🧹 Purger '+liste.length+' chariot(s) ?\n\n'+liste.map(function(r){return r.numero+(r.client?' ('+r.client+')':'')+' — '+(ETATS[r.etat]||r.etat);}).join('\n')+'\n\nIls repassent « vide à la BdL » (sans client), SANS être comptés comme vidage/lavage ni en facturation.\n\nÀ utiliser pour des chariots fantômes ou des erreurs — pas pour un vrai passage au tunnel.'))return;
+  var qui='Bureau';try{var u=await sb.auth.getUser();if(u&&u.data&&u.data.user&&u.data.user.email)qui='Bureau ('+u.data.user.email.split('@')[0]+')';}catch(e){}
+  var quand=new Date().toISOString();
+  try{
+    await q(sb.from('rolls_scans').insert(liste.map(function(r){return {roll_id:r.id,etape:'purge_bureau',client:null,personne:qui,quand:quand,note:'purge bureau : remis à vide (fantôme / erreur), sans vidage'};})));
+    await q(sb.from('rolls').update({etat:'bdl',client:null,personne:qui,maj_le:quand,purge_le:quand}).in('id',liste.map(function(r){return r.id;})));
+    coches={};alert('✓ '+liste.length+' chariot(s) purgé(s) (remis à vide).');route();
+  }catch(e){alert('Purge impossible : '+(e.message||e));}
+}
 // 🚚 Charger plusieurs chariots dans le camion d'un chauffeur (chauffeur absent au scan) — bureau
 async function chargerLot(ids){
   var liste=ROLLS.filter(function(r){return ids.indexOf(r.id)>=0;});
