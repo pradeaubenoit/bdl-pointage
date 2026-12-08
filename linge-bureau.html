@@ -471,12 +471,16 @@ function filtrerTuiles() {
   });
 }
 
+let masquerARenseigner = true;   // par défaut on cache les « à renseigner » SANS aucune pièce (rien à valider) ; bouton pour les ré-afficher
 function afficher() {
   document.getElementById('titre').textContent = libelle();
   const zone = document.getElementById('zone');
   zone.innerHTML = '';
-  const clients = listeAffichee().slice().sort((a, b) =>
+  const tousClients = listeAffichee().slice().sort((a, b) =>
     ((etat(a) === 'absent') - (etat(b) === 'absent')) || a.client.localeCompare(b.client, 'fr'));
+  const phantom = c => c.aConfigurer && !c.parent && !c.recu;   // « à renseigner » + Aucune pièce : rien à facturer
+  const nbPhantom = tousClients.filter(phantom).length;
+  const clients = masquerARenseigner ? tousClients.filter(c => !phantom(c)) : tousClients;
 
   const leg = document.getElementById('legende');
   leg.innerHTML = mode === 'jour'
@@ -498,6 +502,16 @@ function afficher() {
   cpt.className = reste ? '' : 'fini';
 
   majAttente();
+
+  if (nbPhantom > 0 || !masquerARenseigner) {
+    const bar = document.createElement('div');
+    bar.className = 'noprint';
+    bar.style.cssText = 'margin:4px 0 12px';
+    bar.innerHTML = '<button id="togARenseigner" style="padding:8px 14px;border-radius:8px;border:1px solid #d0d7de;background:#fff;cursor:pointer;font-weight:600">' +
+      (masquerARenseigner ? '👁 Afficher les « à renseigner » sans pièce (' + nbPhantom + ')' : '🙈 Masquer les « à renseigner » sans pièce (' + nbPhantom + ')') + '</button>';
+    zone.appendChild(bar);
+    bar.querySelector('#togARenseigner').onclick = () => { masquerARenseigner = !masquerARenseigner; afficher(); };
+  }
 
   if (!clients.length) {
     zone.innerHTML = '<p class="vide-liste">' + (mode === 'jour'
