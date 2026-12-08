@@ -336,6 +336,7 @@ function afficherArret(msg){
     (quai.length?'<div class="alerte">⚠ '+quai.length+' chariot'+(quai.length>1?'s':'')+' prêt'+(quai.length>1?'s':'')+' pour ce client mais pas chargé'+(quai.length>1?'s':'')+' (resté'+(quai.length>1?'s':'')+' à la BdL) : '+quai.map(function(x){return esc(x.numero);}).join(', ')+'</div>':'')+
     '<div class="s" style="margin-top:10px">Chariots chez ce client : <b>'+A.chez.length+'</b>'+(A.chez.length?' ('+A.chez.map(function(x){return esc(x.numero);}).join(', ')+')':'')+'</div>'+
     '<div style="margin-top:12px;font-weight:600">➡ Scannez chaque chariot que vous déposez ou reprenez.</div></div>'+
+    '<button class="gros o" onclick="reprendreRafale()">📷 Reprendre en rafale<div style="font-size:14px;font-weight:600">scannez tous les chariots sales à la suite</div></button>'+
     '<button class="gros g" onclick="chargerArret()">🔄 Actualiser</button><button class="gros r" id="fArr">🏁 Terminer ce client</button>';
   $('main').innerHTML=h;
   function terminerClient(){
@@ -1038,8 +1039,9 @@ function bip(ok){try{var A=window.AudioContext||window.webkitAudioContext;if(!RA
   o.frequency.value=ok?1400:260;o.type=ok?'sine':'square';g.gain.value=0.25;o.connect(g);g.connect(RAF_AC.destination);o.start();o.stop(RAF_AC.currentTime+(ok?0.12:0.45));}catch(e){}
   if(navigator.vibrate)navigator.vibrate(ok?80:[250,120,250]);}
 function rafaleAff(txt,coul){var h=$('scanHaut');h.style.background=coul;h.innerHTML='<div style="font-size:24px;font-weight:800;line-height:1.25">'+txt+'</div>';}
-function rafaleBas(){var n=RAF.ok.length;$('scanBas').innerHTML=(n?'<div id="rafListe" style="font-size:14px;margin-bottom:8px;opacity:.9">'+RAF.ok.map(function(x){return esc(x.n)+' '+esc(x.c||'');}).join(' · ')+'</div>':'')+
-  '<button class="gros v" style="margin:0 0 8px" onclick="finRafale()"'+(n?'':' disabled')+'>'+(RAF.mode==='vide'?'🌀 Vidé au tunnel : '+(n>1?'les '+n+' chariots':n+' chariot'):'🚚 Charger '+(n>1?'les '+n+' chariots':n+' chariot')+' dans mon camion')+'</button><button class="gros g" style="margin:0" onclick="fermerScanner()">Annuler</button>';}
+function rafaleBas(){var n=RAF.ok.length;var lib=RAF.mode==='vide'?'🌀 Vidé au tunnel : '+(n>1?'les '+n+' chariots':n+' chariot'):RAF.mode==='repris'?'🧺 Reprendre '+(n>1?'les '+n+' chariots':n+' chariot')+' (sale)':'🚚 Charger '+(n>1?'les '+n+' chariots':n+' chariot')+' dans mon camion';
+  $('scanBas').innerHTML=(n?'<div id="rafListe" style="font-size:14px;margin-bottom:8px;opacity:.9">'+RAF.ok.map(function(x){return esc(x.n)+' '+esc(x.c||'');}).join(' · ')+'</div>':'')+
+  '<button class="gros v" style="margin:0 0 8px" onclick="finRafale()"'+(n?'':' disabled')+'>'+lib+'</button><button class="gros g" style="margin:0" onclick="fermerScanner()">Annuler</button>';}
 // Lavage en rafale : le laveur scanne tous les chariots sales à la suite, puis « Vidé au tunnel » pour tous d'un coup
 async function viderRafale(){
   if(!MOI)return choisirMoi(viderRafale);
@@ -1054,6 +1056,15 @@ async function chargerRafale(){
   RAF={ok:[],dernier:'',t:0,occupe:false,mode:'charge'};
   await ouvrirScanner(true);if(!RAF)return;
   rafaleAff('📷 Scannez tous les chariots à la suite'+(CHG?'<div style="font-size:16px;font-weight:600">pour '+esc(CHG)+'</div>':''),'#1f2a35');rafaleBas();
+}
+// 🧺 Reprise EN RAFALE chez un client : on scanne tous les chariots sales à la suite, ils passent tous « repris » chez ce client
+async function reprendreRafale(){
+  if(!MOI)return choisirMoi(reprendreRafale);
+  if(!ARRET||!ARRET.client){alert('Choisissez d\'abord le client (📍 Où suis-je).');return;}
+  try{var A=window.AudioContext||window.webkitAudioContext;if(!RAF_AC)RAF_AC=new A();RAF_AC.resume();}catch(e){}
+  RAF={ok:[],dernier:'',t:0,occupe:false,mode:'repris',client:ARRET.client};
+  await ouvrirScanner(true);if(!RAF)return;
+  rafaleAff('📷 Scannez tous les chariots repris (sale) chez '+esc(ARRET.client)+', à la suite','#1f2a35');rafaleBas();
 }
 async function verifierPourCharger(n){   // → {ok:true,c:client} ou {msg,coul}
   var i=await sb.rpc('roll_info',{p_numero:n});if(i.error)throw i.error;var I=i.data;if(!I||!I.ok)throw new Error((I&&I.error)||'chariot inconnu');
@@ -1093,7 +1104,10 @@ async function rafaleCode(t){
   RAF.occupe=true;rafaleAff('⏳ '+esc(n)+'…','#1f2a35');
   try{
     var i=await sb.rpc('roll_info',{p_numero:n});if(i.error)throw i.error;var I=i.data;if(!I||!I.ok)throw new Error((I&&I.error)||'chariot inconnu');
-    if(RAF.mode==='vide'){
+    if(RAF.mode==='repris'){
+      RAF.ok.push({n:n,c:RAF.client,note:'repris chez '+RAF.client+' (rafale)'});bip(true);
+      rafaleAff('✓ '+esc(n)+' ('+RAF.ok.length+')<div style="font-size:18px">repris · '+esc(RAF.client)+'</div>','#2e7d32');rafaleBas();
+    }else if(RAF.mode==='vide'){
       // chariot en panne : on NE détourne plus vers « range devant l'atelier ». On le vide normalement (il garde son étiquette rouge), sinon on perd sa trace.
       if(I.etat==='sale'||I.etat==='retour'||I.etat==='client'){
         RAF.ok.push({n:n,c:I.client,note:I.etat==='client'?'retour non scanné (repris + déchargé sans scan)':null,hs:I.hs,hsMotif:I.hs_motif});bip(true);
@@ -1112,14 +1126,15 @@ async function rafaleCode(t){
   if(RAF)RAF.occupe=false;
 }
 async function finRafale(){if(!RAF||!RAF.ok.length||RAF.fin)return;RAF.fin=true;RAF.occupe=true;   // 2e appui sur « Terminer » pendant l'envoi : ignoré (sinon chaque chariot était chargé 2 fois)
-  var m=RAF.mode;return chargerListe(RAF.ok.slice(),function(i,n){rafaleAff((m==='vide'?'🌀 Enregistrement… ':'🚚 Chargement… ')+i+' / '+n,'#1f2a35');},m);}
-async function chargerListe(l,prog,mode){var ok=0,ko=[],etape=mode==='vide'?'vide':'charge';
+  var m=RAF.mode;return chargerListe(RAF.ok.slice(),function(i,n){rafaleAff((m==='vide'?'🌀 Enregistrement… ':m==='repris'?'🧺 Reprise… ':'🚚 Chargement… ')+i+' / '+n,'#1f2a35');},m);}
+async function chargerListe(l,prog,mode){var ok=0,ko=[],etape=mode==='vide'?'vide':mode==='repris'?'repris':'charge';
   for(var i=0;i<l.length;i++){prog(i+1,l.length);
     if(etape==='charge'&&l[i].c){ if(!(await verifMauvaisJour(l[i].c)))continue; }   // bon pour un autre jour et le chauffeur refuse : on ne charge pas ce chariot
-    try{var r=await sb.rpc('roll_scan',{p_numero:l[i].n,p_personne:MOI.id,p_code:MOI.code,p_etape:etape,p_client:null,p_note:l[i].note||null});if(r.error)throw r.error;
+    try{var r=await sb.rpc('roll_scan',{p_numero:l[i].n,p_personne:MOI.id,p_code:MOI.code,p_etape:etape,p_client:etape==='repris'?(l[i].c||null):null,p_note:l[i].note||null});if(r.error)throw r.error;
       if(!r.data.ok){if(/code/i.test(r.data.error)){fermerScanner();alert('Code incorrect. Retapez votre code.');MOI=null;try{localStorage.removeItem('roll_moi');}catch(e){}return choisirMoi();}throw new Error(r.data.error);}ok++;if(etape==='vide'&&l[i].hs){try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'chariotEnPanneVide',numero:l[i].n,motif:l[i].hsMotif||'',client:l[i].c||'',par:(MOI&&MOI.nom)||'?',quand:new Date().toISOString()})}).catch(function(){});}catch(e2){}}if(etape==='vide'&&l[i].c)laveScanAtelier(l[i].c,l[i].n);}catch(e){if(estReseau(e)&&mettreEnAttente(l[i].n,etape,l[i].c||null))ok++;else ko.push(l[i].n);}}
   fermerScanner();fermerNumero();if(ko.length)alert('⚠ Pas enregistrés (réseau ?) : '+ko.join(', ')+'\n\nScannez-les à nouveau.');
   if(etape==='vide'){$('main').innerHTML='<div class="carte ok">✓ '+ok+' chariot'+(ok>1?'s':'')+' vidé'+(ok>1?'s':'')+' au tunnel : ils sont libres</div><button class="gros v" onclick="viderRafale()">🌀 Vider d\'autres chariots en rafale</button><button class="gros" style="background:#fff;color:#1f2a35;border:2px solid #1f2a35" onclick="viderParNumeros()">⌨ Vider d\'autres chariots par numéros</button>';return;}
+  if(etape==='repris'){var cl=(l[0]&&l[0].c)||'';return chargerArret('✓ '+ok+' chariot'+(ok>1?'s':'')+' repris'+(cl?' chez '+esc(cl):'')+' (sale)');}
   if(ok)poserCharge(true);
   ecranChargement('✓ '+ok+' chariot'+(ok>1?'s':'')+' chargé'+(ok>1?'s':'')+' dans votre camion');}
 /* ---------- Saisie du numéro au clavier (étiquette illisible, pas de caméra…) ---------- */
