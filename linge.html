@@ -1508,7 +1508,7 @@ async function rollRpc(fn, args) {
   return r.json();
 }
 function numRoll(v) { v = String(v || '').trim().toUpperCase(); if (/^\d+$/.test(v)) v = 'R-' + v.padStart(3, '0'); return v; }
-/* ---------- 📋 Déroulé du jour pour l'atelier : chariots lavés sur la série attendue, par client (même décompte que le laveur au tunnel) ---------- */
+/* ---------- 📋 Déroulé du jour pour l'atelier : « à laver ici » = chariots réellement SALE à la BdL (ce qui est physiquement là à laver), + lavés aujourd'hui ---------- */
 async function afficherDeroule() {
   const t = document.getElementById('titre'); if (t) t.textContent = '📋 Déroulé du jour';
   const ret = document.getElementById('retour'); if (ret) ret.style.display = '';
@@ -1517,27 +1517,29 @@ async function afficherDeroule() {
   zone.innerHTML = '<p style="padding:16px;font-size:18px">Chargement du déroulé…</p>';
   const p2 = n => String(n).padStart(2, '0'), d = new Date();
   const auj = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
-  let rows;
+  let rows, saleRows;
   try { rows = await rollRpc('roll_vidages_jour', { p_date: auj }); } catch (e) { zone.innerHTML = '<p style="padding:16px;color:#b3261e">Pas de réseau : ' + rollEsc(e.message || e) + '</p>'; return; }
   rows = rows || [];
-  const parClient = {};
-  rows.forEach(r => { const c = (r.client || '—'); (parClient[c] = parClient[c] || { vid: 0, nums: [] }); parClient[c].vid++; if (r.numero) parClient[c].nums.push(r.numero); });
-  const clients = Object.keys(parClient).filter(c => c !== '—');
-  const restes = {};
-  await Promise.all(clients.map(c => rollRpc('roll_sales_client', { p_client: c }).then(n => { restes[c] = Number(n || 0); }, () => { restes[c] = null; })));
-  // à faire d'abord (reste > 0), puis terminés
-  clients.sort((a, b) => { const fa = (restes[a] === 0) ? 1 : 0, fb = (restes[b] === 0) ? 1 : 0; return fa - fb || a.localeCompare(b, 'fr'); });
-  if (!clients.length) { zone.innerHTML = '<p style="padding:16px;font-size:18px">Aucun chariot lavé pour l\'instant aujourd\'hui.</p>'; return; }
-  let h = '<div style="padding:12px 8px"><div style="font-size:16px;color:#555;margin-bottom:10px">' + rows.length + ' chariot' + (rows.length > 1 ? 's' : '') + ' lavé' + (rows.length > 1 ? 's' : '') + ' aujourd\'hui</div>';
+  try { saleRows = await rollRpc('roll_sale_bdl_par_client', {}); } catch (e) { saleRows = null; }   // fonction SQL pas encore créée
+  const lave = {};
+  rows.forEach(r => { const c = (r.client || '—'); (lave[c] = lave[c] || { n: 0, nums: [] }); lave[c].n++; if (r.numero) lave[c].nums.push(r.numero); });
+  const ici = {}, iciDispo = Array.isArray(saleRows);
+  if (iciDispo) saleRows.forEach(x => { if (x.client) ici[x.client] = Number(x.nb || 0); });
+  const clients = Array.from(new Set(Object.keys(lave).filter(c => c !== '—').concat(Object.keys(ici))));
+  clients.sort((a, b) => ((ici[b] || 0) - (ici[a] || 0)) || a.localeCompare(b, 'fr'));
+  if (!clients.length) { zone.innerHTML = '<p style="padding:16px;font-size:18px">Rien à laver et aucun chariot lavé pour l\'instant aujourd\'hui.</p>'; return; }
+  const totLave = rows.length, totIci = Object.keys(ici).reduce((s, k) => s + ici[k], 0);
+  let h = '<div style="padding:12px 8px"><div style="font-size:16px;color:#555;margin-bottom:10px">' + totLave + ' lavé' + (totLave > 1 ? 's' : '') + ' aujourd\'hui' + (iciDispo ? ' · <b>' + totIci + ' à laver ici</b> (sale à la BdL)' : '') + '</div>';
+  if (!iciDispo) h += '<div style="background:#fff6e9;border:1px solid #e0b060;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:15px;color:#7a5200">⚠ « À laver ici » indisponible : la fonction SQL <b>roll_sale_bdl_par_client</b> n\'est pas encore créée dans Supabase.</div>';
   clients.forEach(c => {
-    const o = parClient[c], r = restes[c];
-    let etat;
-    if (r == null) etat = '<span style="color:#555">' + o.vid + ' lavé' + (o.vid > 1 ? 's' : '') + '</span>';
-    else { const tot = o.vid + r; etat = '<b style="font-size:21px">' + o.vid + ' / ' + tot + '</b> ' + (r === 0 ? '<span style="color:#15803d;font-weight:700">✅ tout lavé</span>' : '<span style="color:#b26a00;font-weight:700">reste ' + r + '</span>'); }
-    h += '<div style="border:1px solid #e3e7ea;border-radius:12px;padding:12px 14px;margin-bottom:8px;background:' + (r === 0 ? '#eefaf0' : '#fff') + '">' +
+    const nl = (lave[c] && lave[c].n) || 0, ni = ici[c] || 0, nums = (lave[c] && lave[c].nums) || [];
+    let ligne;
+    if (!iciDispo) ligne = '<span style="color:#555;font-size:17px">' + nl + ' lavé' + (nl > 1 ? 's' : '') + ' aujourd\'hui</span>';
+    else ligne = (ni > 0 ? '<b style="font-size:22px;color:#b26a00">' + ni + ' à laver ici</b>' : '<span style="color:#15803d;font-weight:700;font-size:18px">✅ rien en attente ici</span>') + '<span style="color:#777;font-size:15px"> · ' + nl + ' lavé' + (nl > 1 ? 's' : '') + ' aujourd\'hui</span>';
+    h += '<div style="border:1px solid #e3e7ea;border-radius:12px;padding:12px 14px;margin-bottom:8px;background:' + (iciDispo && ni === 0 ? '#eefaf0' : '#fff') + '">' +
       '<div style="font-size:19px;font-weight:700">' + rollEsc(c) + '</div>' +
-      '<div style="margin-top:4px;font-size:17px">' + etat + '</div>' +
-      (o.nums.length ? '<div style="margin-top:4px;color:#888;font-size:14px">' + o.nums.map(rollEsc).join(' · ') + '</div>' : '') +
+      '<div style="margin-top:4px">' + ligne + '</div>' +
+      (nums.length ? '<div style="margin-top:4px;color:#888;font-size:14px">lavés : ' + nums.map(rollEsc).join(' · ') + '</div>' : '') +
       '</div>';
   });
   h += '</div>';
