@@ -1874,9 +1874,15 @@ async function chariotsClient(c) {
   let _contenuCh = tous.map(x => x.note);   // repli si pas de réseau
   try { const _rc = await rollRpc('roll_contenu_chariots_jour', { p_client: c.client }); if (_rc && Array.isArray(_rc)) _contenuCh = _rc; } catch (e) {}
   const duJour = soustraireContenu(saisiJour, _contenuCh);   // pas encore dans un chariot (inclut les chariots déjà partis / livrés aujourd'hui)
+  // 📋 Contenu réel de chaque chariot, d'après les étiquettes de saisie (la vérité facturation, juste même après un changement de jour)
+  const parCh = {};
+  (c.articles || []).forEach(a => { entreesJour(c.client, a, null).forEach(e => { const ch = String(e.chariot || '').trim() || '— pas encore dans un chariot —'; (parCh[ch] = parCh[ch] || {}); parCh[ch][a] = (parCh[ch][a] || 0) + (Number(e.q) || 0); }); });
+  const chNoms = Object.keys(parCh).sort((x, y) => ((x[0] === '—' ? 1 : 0) - (y[0] === '—' ? 1 : 0)) || x.localeCompare(y, 'fr'));
+  const blocCh = chNoms.map(ch => { const art = Object.keys(parCh[ch]).filter(a => parCh[ch][a] > 0).map(a => a + ' ' + parCh[ch][a]).join(', '); const sans = ch[0] === '—'; return '<div style="border:1px solid ' + (sans ? '#f0b4ae' : '#cfe0cf') + ';background:' + (sans ? '#fdf2f1' : '#f3f9f3') + ';border-radius:12px;padding:8px 12px;margin-top:8px"><div style="font-weight:900;font-size:18px' + (sans ? ';color:#b3261e' : '') + '">' + rollEsc(ch) + '</div><div style="color:#333">📦 ' + rollEsc(art || '—') + '</div></div>'; }).join('');
   const bt = 'width:100%;margin-top:8px;font-size:17px;padding:12px;border-radius:12px;font-weight:700;';
   f.innerHTML = '<div style="background:#fff;border-radius:18px;padding:18px 20px;width:100%;max-width:520px;max-height:90vh;overflow:auto">' +
     '<div style="font-size:22px;font-weight:800">🧺 Chariots prêts — ' + rollEsc(c.client) + '</div>' +
+    (blocCh ? '<div style="font-size:19px;font-weight:800;margin-top:14px">📋 Ce que contient chaque chariot (comme l\'étiquette)</div>' + blocCh : '') +
     (l.length ? l.map((x, i) => '<div style="border:1px solid #dde2e7;border-radius:12px;padding:10px 12px;margin-top:10px"><div style="font-size:22px;font-weight:900">' + rollEsc(x.numero) + '</div><div data-rep="' + i + '" title="Toucher pour reporter à une autre livraison" style="color:#1f5fa8;font-weight:600;cursor:pointer">📦 ' + rollEsc(x.note || 'sans contenu') + '</div>' +
       '<button data-imp="' + i + '" style="' + bt + 'border:2px solid #1f5fa8;color:#fff;background:#1f5fa8">🖨 Imprimer l\'étiquette</button>' +
       '<button data-qte="' + i + '" style="' + bt + 'border:2px solid #2e7d32;color:#2e7d32;background:#fff">✎ Corriger les quantités</button>' +
