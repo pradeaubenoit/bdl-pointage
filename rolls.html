@@ -727,9 +727,11 @@ VUES.maintenance=async function(){
   var ids=hs.map(function(r){return r.id;}),rangs={},anos={},pts={};
   try{var sc=await q(sb.from('rolls_scans').select('roll_id,etape,personne,quand').in('roll_id',ids).in('etape',['range_maintenance','anomalie_maintenance','present_maintenance','absent_maintenance']).order('quand',{ascending:false}).limit(4000));
     sc.forEach(function(x){if(x.etape==='range_maintenance'&&!rangs[x.roll_id])rangs[x.roll_id]=x;if(x.etape==='anomalie_maintenance'&&!anos[x.roll_id])anos[x.roll_id]=x;if((x.etape==='present_maintenance'||x.etape==='absent_maintenance')&&!pts[x.roll_id])pts[x.roll_id]=x;});}catch(e){}
-  // tri : ce que le laveur a validé (range_maintenance = vidé + rangé devant l'atelier) d'un côté, pas encore de l'autre (encore pleins de linge)
-  var pret=hs.filter(function(r){return rangs[r.id];});
-  var attente=hs.filter(function(r){return !rangs[r.id];});
+  // tri : repartis en livraison (pas à l'atelier) à part ; puis, sur place, ce que le laveur a validé vs pas encore
+  var dehors=hs.filter(function(r){return r.etat==='chauffeur'||r.etat==='client';});
+  var surPlace=hs.filter(function(r){return r.etat!=='chauffeur'&&r.etat!=='client';});
+  var pret=surPlace.filter(function(r){return rangs[r.id];});
+  var attente=surPlace.filter(function(r){return !rangs[r.id];});
   pret.sort(function(a,b){return String((rangs[b.id]||{}).quand||'').localeCompare(String((rangs[a.id]||{}).quand||''));});
   attente.sort(function(a,b){return String(b.hs_depuis||'').localeCompare(String(a.hs_depuis||''));});
   var ligneHs=function(r){
@@ -745,6 +747,15 @@ VUES.maintenance=async function(){
   h+='<div class="carte"><h2 style="margin:0 0 4px;color:#b26a00">⏳ En attente — pas encore vidés par le laveur ('+attente.length+')</h2>'+
      '<div class="s" style="margin-bottom:8px">Encore pleins de linge : tu ne peux pas les prendre tant que le laveur ne les a pas rangés devant l\'atelier.</div>'+
      (attente.length?'<table>'+teteHs+'<tbody>'+attente.map(ligneHs).join('')+'</tbody></table>':'<div class="s">Rien en attente. 👍</div>')+'</div>';
+  if(dehors.length){
+    var ligneDehors=function(r){
+      var ou=r.etat==='chauffeur'?('🚚 dans le camion'+(r.personne?' de '+esc(r.personne):'')+(r.client?' · pour '+esc(r.client):'')):('🏨 chez '+esc(r.client||'?'));
+      return '<tr><td><b>'+esc(r.numero)+'</b></td><td>'+esc(r.hs_motif||'—')+'</td><td>'+(r.hs_depuis?fmtQ(r.hs_depuis):'—')+'</td><td>'+ou+' <span class="s">('+fmtQ(r.maj_le)+')</span></td></tr>';
+    };
+    h+='<div class="carte"><h2 style="margin:0 0 4px;color:#1d4ed8">🚚 Repartis chez un client — ne pas chercher à l\'atelier ('+dehors.length+')</h2>'+
+       '<div class="s" style="margin-bottom:8px">Ces chariots en panne sont ressortis en livraison : inutile de les chercher devant l\'atelier.</div>'+
+       '<table><thead><tr><th>Chariot</th><th>Motif</th><th>Depuis</th><th>Où il est</th></tr></thead><tbody>'+dehors.map(ligneDehors).join('')+'</tbody></table></div>';
+  }
   $('main').innerHTML=h;
   rendreQrMaint(urlM);
   $('main').querySelectorAll('[data-ano]').forEach(function(b){b.onclick=async function(){
