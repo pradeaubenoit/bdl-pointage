@@ -178,6 +178,7 @@
   <button id="retour" onclick="afficherClients()">← Clients</button>
   <h1 id="titre">Choisir un client</h1>
   <button id="jourBtn" onclick="ouvrirJours()">Journée : …</button>
+  <button id="btnDeroule" onclick="afficherDeroule()">📋 Déroulé</button>
   <span id="statut">Tout est envoyé</span>
   <button id="operateur" onclick="changerOperateur()">Opérateur ?</button>
   <button id="tablette" onclick="changerTablette()">Tablette ?</button>
@@ -1507,6 +1508,41 @@ async function rollRpc(fn, args) {
   return r.json();
 }
 function numRoll(v) { v = String(v || '').trim().toUpperCase(); if (/^\d+$/.test(v)) v = 'R-' + v.padStart(3, '0'); return v; }
+/* ---------- 📋 Déroulé du jour pour l'atelier : chariots lavés sur la série attendue, par client (même décompte que le laveur au tunnel) ---------- */
+async function afficherDeroule() {
+  const t = document.getElementById('titre'); if (t) t.textContent = '📋 Déroulé du jour';
+  const ret = document.getElementById('retour'); if (ret) ret.style.display = '';
+  const barre = document.getElementById('barre'); if (barre) barre.style.display = 'none';
+  const zone = document.getElementById('zone'); zone.className = '';
+  zone.innerHTML = '<p style="padding:16px;font-size:18px">Chargement du déroulé…</p>';
+  const p2 = n => String(n).padStart(2, '0'), d = new Date();
+  const auj = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+  let rows;
+  try { rows = await rollRpc('roll_vidages_jour', { p_date: auj }); } catch (e) { zone.innerHTML = '<p style="padding:16px;color:#b3261e">Pas de réseau : ' + rollEsc(e.message || e) + '</p>'; return; }
+  rows = rows || [];
+  const parClient = {};
+  rows.forEach(r => { const c = (r.client || '—'); (parClient[c] = parClient[c] || { vid: 0, nums: [] }); parClient[c].vid++; if (r.numero) parClient[c].nums.push(r.numero); });
+  const clients = Object.keys(parClient).filter(c => c !== '—');
+  const restes = {};
+  await Promise.all(clients.map(c => rollRpc('roll_sales_client', { p_client: c }).then(n => { restes[c] = Number(n || 0); }, () => { restes[c] = null; })));
+  // à faire d'abord (reste > 0), puis terminés
+  clients.sort((a, b) => { const fa = (restes[a] === 0) ? 1 : 0, fb = (restes[b] === 0) ? 1 : 0; return fa - fb || a.localeCompare(b, 'fr'); });
+  if (!clients.length) { zone.innerHTML = '<p style="padding:16px;font-size:18px">Aucun chariot lavé pour l\'instant aujourd\'hui.</p>'; return; }
+  let h = '<div style="padding:12px 8px"><div style="font-size:16px;color:#555;margin-bottom:10px">' + rows.length + ' chariot' + (rows.length > 1 ? 's' : '') + ' lavé' + (rows.length > 1 ? 's' : '') + ' aujourd\'hui</div>';
+  clients.forEach(c => {
+    const o = parClient[c], r = restes[c];
+    let etat;
+    if (r == null) etat = '<span style="color:#555">' + o.vid + ' lavé' + (o.vid > 1 ? 's' : '') + '</span>';
+    else { const tot = o.vid + r; etat = '<b style="font-size:21px">' + o.vid + ' / ' + tot + '</b> ' + (r === 0 ? '<span style="color:#15803d;font-weight:700">✅ tout lavé</span>' : '<span style="color:#b26a00;font-weight:700">reste ' + r + '</span>'); }
+    h += '<div style="border:1px solid #e3e7ea;border-radius:12px;padding:12px 14px;margin-bottom:8px;background:' + (r === 0 ? '#eefaf0' : '#fff') + '">' +
+      '<div style="font-size:19px;font-weight:700">' + rollEsc(c) + '</div>' +
+      '<div style="margin-top:4px;font-size:17px">' + etat + '</div>' +
+      (o.nums.length ? '<div style="margin-top:4px;color:#888;font-size:14px">' + o.nums.map(rollEsc).join(' · ') + '</div>' : '') +
+      '</div>';
+  });
+  h += '</div>';
+  zone.innerHTML = h;
+}
 /* ---------- 📷 Lecteur QR du chariot (au lieu de taper le numéro) ---------- */
 let ZXL = null, FLUXL = null, BOUCLEL = null;
 function chargerScriptL(srcs) { return new Promise((ok, ko) => { (function essai(i) { if (i >= srcs.length) return ko(new Error('Lecteur indisponible (réseau)')); const sc = document.createElement('script'); sc.src = srcs[i]; sc.onload = ok; sc.onerror = () => essai(i + 1); document.head.appendChild(sc); })(0); }); }
