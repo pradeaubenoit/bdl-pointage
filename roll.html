@@ -224,6 +224,18 @@ async function verifMauvaisJour(client){
   try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'alerteMauvaisJour',chauffeur:MOI?MOI.nom:'?',client:client,jourPrevu:jour})}).catch(function(){});}catch(e){}
   return true;
 }
+// 📅 Chariot rempli pour un AUTRE jour (tag « 📅 J/M » dans son contenu, mis par la tablette) chargé aujourd'hui : on prévient + e-mail
+function verifPlusTard(){
+  if(!INFO)return true;
+  var d=pourDe(contenuDe(INFO));
+  if(!d)return true;
+  var a=new Date(), fin=new Date(a.getFullYear(),a.getMonth(),a.getDate(),23,59);
+  if(!(d>fin))return true;   // rempli pour aujourd'hui ou avant : OK
+  var jourTxt=d.toLocaleDateString('fr-FR',{weekday:'long',day:'2-digit',month:'2-digit'});
+  if(!confirm('⚠ '+INFO.numero+(INFO.client?' ('+INFO.client+')':'')+' est rempli pour '+jourTxt+', PAS pour aujourd\'hui.\n\nOK = je le charge quand même aujourd\'hui (le bureau sera prévenu).\nAnnuler = je ne le charge pas.'))return false;
+  try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'chargePlusTard',numero:INFO.numero,client:INFO.client||'',jourPrevu:d.toISOString().slice(0,10),chauffeur:(MOI&&MOI.nom)||'?'})}).catch(function(){});}catch(e){}
+  return true;
+}
 
 // Liste des clients : catalogue de BdL Linge (gardé sur le téléphone pour marcher sans réseau)
 fetch(LINGE_API+'?action=catalogue').then(function(r){return r.json();}).then(function(d){
@@ -734,6 +746,7 @@ async function afficherResteSale(client){
 }
 async function scan(etape,client,note){
   if(!dejaFait(etape,client))return;
+  if(etape==='charge'&&INFO){ if(!verifPlusTard())return; }   // 📅 chariot rempli pour un autre jour : on prévient + e-mail
   if(etape==='charge'&&INFO&&INFO.client){ if(!(await verifMauvaisJour(INFO.client)))return; }   // bon enregistré pour un autre jour : on prévient + e-mail
   if(etape==='charge'&&INFO&&INFO.client&&aRole('chauffeur')&&!aRole('bureau')&&favs().length&&!estFav(INFO.client)){   // client hors favoris : étiquette en double / mauvais chariot ?
     if(!confirm('⚠ « '+INFO.client+' » n\'est pas dans vos clients.\n\nÉtiquette en double ou mauvais chariot ?\n\nOK = charger quand même\nAnnuler = ne pas charger'))return;
