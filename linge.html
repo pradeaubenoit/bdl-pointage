@@ -1552,9 +1552,28 @@ async function afficherDeroule() {
   zone.innerHTML = h;
 }
 /* ---------- 📷 Lecteur QR du chariot (au lieu de taper le numéro) ---------- */
-let ZXL = null, FLUXL = null, BOUCLEL = null;
+let ZXL = null, FLUXL = null, BOUCLEL = null, CAM_DEVS_L = [], CAM_IDX_L = -1;
 function chargerScriptL(srcs) { return new Promise((ok, ko) => { (function essai(i) { if (i >= srcs.length) return ko(new Error('Lecteur indisponible (réseau)')); const sc = document.createElement('script'); sc.src = srcs[i]; sc.onload = ok; sc.onerror = () => essai(i + 1); document.head.appendChild(sc); })(0); }); }
 function fermerScanL() { if (BOUCLEL) { clearInterval(BOUCLEL); BOUCLEL = null; } if (FLUXL) { FLUXL.getTracks().forEach(t => t.stop()); FLUXL = null; } const f = document.getElementById('scanL'); if (f) f.remove(); }
+// 🔄 Caméra : cette tablette/téléphone peut avoir plusieurs caméras arrière (dont une N&B) ; on peut en changer et on retient le choix
+async function majCamerasL() {
+  let devs = []; try { devs = await navigator.mediaDevices.enumerateDevices(); } catch (e) { return; }
+  CAM_DEVS_L = devs.filter(d => d.kind === 'videoinput');
+  let cur = null; try { cur = FLUXL.getVideoTracks()[0].getSettings().deviceId; } catch (e) {}
+  CAM_IDX_L = CAM_DEVS_L.findIndex(d => d.deviceId === cur);
+  const b = document.getElementById('scanCamL'); if (!b) return;
+  if (CAM_DEVS_L.length > 1) { b.style.display = 'block'; b.onclick = changerCameraL; } else b.style.display = 'none';
+}
+async function changerCameraL() {
+  if (CAM_DEVS_L.length < 2) return;
+  CAM_IDX_L = (CAM_IDX_L + 1) % CAM_DEVS_L.length; const id = CAM_DEVS_L[CAM_IDX_L].deviceId;
+  try { ecrire('linge_cam_id', id); } catch (e) {}
+  if (FLUXL) { FLUXL.getTracks().forEach(t => t.stop()); FLUXL = null; }
+  try {
+    FLUXL = await navigator.mediaDevices.getUserMedia({ audio: false, video: { deviceId: { exact: id }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    const v = document.getElementById('scanLV') && document.getElementById('scanLV').querySelector('video'); if (v) { v.srcObject = FLUXL; await v.play(); }
+  } catch (e) {}
+}
 async function scannerChariot(suite) {
   fermerScanL();
   const f = document.createElement('div'); f.id = 'scanL';
@@ -1566,11 +1585,16 @@ async function scannerChariot(suite) {
   try {
     if (!window.ZXing) await chargerScriptL(['https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js', 'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js']);
     if (!ZXL) { ZXL = new ZXing.MultiFormatReader(); const h = new Map(); h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.QR_CODE, ZXing.BarcodeFormat.CODE_128]); h.set(ZXing.DecodeHintType.TRY_HARDER, true); ZXL.setHints(h); }
-    FLUXL = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    let camPref = null; try { camPref = lire('linge_cam_id', null); } catch (e) {}
+    const basV = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+    try { FLUXL = await navigator.mediaDevices.getUserMedia({ audio: false, video: camPref ? Object.assign({ deviceId: { exact: camPref } }, basV) : Object.assign({ facingMode: { ideal: 'environment' } }, basV) }); }
+    catch (e) { FLUXL = await navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign({ facingMode: { ideal: 'environment' } }, basV) }); }
     const v = document.createElement('video'); v.setAttribute('playsinline', ''); v.muted = true; v.autoplay = true; v.srcObject = FLUXL; v.style.cssText = 'width:100%;height:100%;object-fit:cover';
     const zone = document.getElementById('scanLV'); zone.appendChild(v);
     zone.insertAdjacentHTML('beforeend', '<div style="position:absolute;left:15%;right:15%;top:20%;bottom:20%;border:3px solid #fff8;border-radius:14px;pointer-events:none"></div>');
+    zone.insertAdjacentHTML('beforeend', '<button id="scanCamL" style="position:absolute;top:10px;right:10px;z-index:3;background:rgba(0,0,0,.6);color:#fff;border:2px solid #fff6;border-radius:10px;padding:8px 12px;font-size:16px;font-weight:700;display:none">🔄 Caméra</button>');
     await v.play();
+    try { await majCamerasL(); } catch (e) {}
     const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); let tour = 0;
     BOUCLEL = setInterval(() => {
       if (!v.videoWidth) return;

@@ -976,7 +976,7 @@ function resumeCamion(d){
 /* ---------- Scanner dans l'appli : codes-barres (tubes) et QR codes ---------- */
 var LECTEUR=null;
 /* Lecteur maison (ZXing) : lit les codes-barres dans les DEUX sens (collés dans la longueur d'un tube) + les QR */
-var ZX=null,FLUX=null,BOUCLE=null;
+var ZX=null,FLUX=null,BOUCLE=null,CAM_DEVS=[],CAM_IDX=-1;
 function chargerScript(srcs){return new Promise(function(ok,ko){(function essai(i){if(i>=srcs.length)return ko(new Error('Lecteur indisponible (réseau)'));var sc=document.createElement('script');sc.src=srcs[i];sc.onload=ok;sc.onerror=function(){essai(i+1);};document.head.appendChild(sc);})(0);});}
 async function ouvrirScanner(rafale){
   // Sur l'écran Chargement au quai, le bouton 📷 Scanner du bas lance directement la rafale
@@ -986,12 +986,17 @@ async function ouvrirScanner(rafale){
   try{
     if(!window.ZXing)await chargerScript(['https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js','https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js']);
     if(!ZX){ZX=new ZXing.MultiFormatReader();var h=new Map();h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.CODE_128,ZXing.BarcodeFormat.QR_CODE]);h.set(ZXing.DecodeHintType.TRY_HARDER,true);ZX.setHints(h);}
-    FLUX=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    var camPref=null;try{camPref=lire('roll_cam_id',null);}catch(e){}
+    var basV={width:{ideal:1920},height:{ideal:1080}};
+    try{FLUX=await navigator.mediaDevices.getUserMedia({audio:false,video:camPref?Object.assign({deviceId:{exact:camPref}},basV):Object.assign({facingMode:{ideal:'environment'}},basV)});}
+    catch(e){FLUX=await navigator.mediaDevices.getUserMedia({audio:false,video:Object.assign({facingMode:{ideal:'environment'}},basV)});}
     var v=document.createElement('video');v.setAttribute('playsinline','');v.muted=true;v.autoplay=true;v.srcObject=FLUX;v.style.cssText='width:100%;height:100%;object-fit:cover';
     $('lecteur').innerHTML='';$('lecteur').appendChild(v);
     $('lecteur').insertAdjacentHTML('beforeend','<div style="position:absolute;left:12%;right:12%;top:22%;bottom:22%;border:3px solid #fff8;border-radius:14px;pointer-events:none"></div>');
+    $('lecteur').insertAdjacentHTML('beforeend','<button id="scanCam" style="position:absolute;top:10px;right:10px;z-index:3;background:rgba(0,0,0,.6);color:#fff;border:2px solid #fff6;border-radius:10px;padding:8px 12px;font-size:16px;font-weight:700;display:none">🔄 Caméra</button>');
     $('lecteur').style.position='relative';
     await v.play();
+    try{await majCameras();}catch(e){}
     var c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true}),tour=0;
     BOUCLE=setInterval(function(){
       if(!v.videoWidth)return;
@@ -1007,6 +1012,23 @@ async function ouvrirScanner(rafale){
       }catch(e){}
     },120);
   }catch(e){fermerScanner();alert('Caméra impossible : '+(e.message||e)+'\n\nAutorisez la caméra pour ce site dans Safari (aA → Réglages du site web).');}
+}
+// 🔄 Caméra : ce téléphone a plusieurs caméras arrière (dont une N&B / vision nocturne) ; on peut en changer et on retient le choix
+async function majCameras(){
+  var devs=[];try{devs=await navigator.mediaDevices.enumerateDevices();}catch(e){return;}
+  CAM_DEVS=devs.filter(function(d){return d.kind==='videoinput';});
+  var cur=null;try{cur=FLUX.getVideoTracks()[0].getSettings().deviceId;}catch(e){}
+  CAM_IDX=CAM_DEVS.findIndex(function(d){return d.deviceId===cur;});
+  var b=$('scanCam');if(!b)return;
+  if(CAM_DEVS.length>1){b.style.display='block';b.onclick=changerCamera;}else b.style.display='none';
+}
+async function changerCamera(){
+  if(CAM_DEVS.length<2)return;
+  CAM_IDX=(CAM_IDX+1)%CAM_DEVS.length;var id=CAM_DEVS[CAM_IDX].deviceId;
+  try{ecrire('roll_cam_id',id);}catch(e){}
+  if(FLUX){FLUX.getTracks().forEach(function(t){t.stop();});FLUX=null;}
+  try{FLUX=await navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:id},width:{ideal:1920},height:{ideal:1080}}});
+    var v=$('lecteur')&&$('lecteur').querySelector('video');if(v){v.srcObject=FLUX;await v.play();}}catch(e){}
 }
 async function fermerScanner(){$('scanFond').style.display='none';RAF=null;
   $('scanHaut').style.background='';$('scanHaut').innerHTML='Approchez le code-barres dans le cadre — dans n\'importe quel sens';$('scanBas').innerHTML='<button class="gros g" style="margin:0" onclick="fermerScanner()">Annuler</button>';if(BOUCLE){clearInterval(BOUCLE);BOUCLE=null;}if(FLUX){FLUX.getTracks().forEach(function(t){t.stop();});FLUX=null;}$('lecteur').innerHTML='';}
