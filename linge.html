@@ -217,6 +217,7 @@ const CLE_OP   = 'linge_operateur';
 
 let catalogue = [];
 let clientCourant = null;
+let vueDeroule = false;   // 📋 déroulé ouvert : les rafraîchissements de fond ne doivent pas redessiner la liste des clients
 let quantites = {};
 let envoiEnCours = false;
 
@@ -241,7 +242,7 @@ async function chargerCatalogue() {
     catalogue = data.catalogue;
     ecrire(CLE_CAT, catalogue);
     etat.className = ''; etat.textContent = '';
-    if (!clientCourant) afficherClients();
+    if (!clientCourant && !vueDeroule) afficherClients();
   } catch (err) {
     if (!enCache) {
       etat.className = 'erreur';
@@ -253,6 +254,7 @@ async function chargerCatalogue() {
 /* ---------- Écrans ---------- */
 function afficherClients() {
   if (finReport()) return;
+  vueDeroule = false;
   clientCourant = null; quantites = {};
   document.getElementById('titre').textContent = 'Choisir un client';
   document.getElementById('retour').style.display = 'none';
@@ -1202,7 +1204,7 @@ async function chargerListeJour() {
       sorties: sorties, reports: reports, reportesDe: reportesDe, dernierFait: dernierFait, suites: suites, suitesDate: suitesDate, lots2: lots2, suivants: suivants, bascule: data.bascule || 14 };
     Object.keys(listes).forEach(d => { if (d < isoLocal(new Date(Date.now() - 7 * 864e5))) delete listes[d]; });
     ecrire(CLE_LISTES, listes);
-    if (!clientCourant) afficherClients();
+    if (!clientCourant && !vueDeroule) afficherClients();
     if (date === isoLocal(new Date())) chargerRappelsVeille(date);
   } catch (e) {}
 }
@@ -1237,7 +1239,7 @@ async function chargerRappelsVeille(date) {
     if (!listes[date] || Array.isArray(listes[date])) return;
     listes[date].rappels = rappels;
     ecrire(CLE_LISTES, listes);
-    if (!clientCourant) afficherClients();
+    if (!clientCourant && !vueDeroule) afficherClients();
   } catch (e) {}
 }
 
@@ -1426,7 +1428,7 @@ function saisiesDuChariot(client, article, chariot) {
 function rafraichirDeja() {
   if (clientCourant) {
     document.querySelectorAll('.article').forEach(l => majDeja(l, clientCourant.client, l.dataset.article));
-  } else if (catalogue.length) {
+  } else if (catalogue.length && !vueDeroule) {
     afficherClients();
   }
 }
@@ -1510,6 +1512,7 @@ async function rollRpc(fn, args) {
 function numRoll(v) { v = String(v || '').trim().toUpperCase(); if (/^\d+$/.test(v)) v = 'R-' + v.padStart(3, '0'); return v; }
 /* ---------- 📋 Déroulé du jour pour l'atelier : « à laver ici » = chariots réellement SALE à la BdL (ce qui est physiquement là à laver), + lavés aujourd'hui ---------- */
 async function afficherDeroule() {
+  vueDeroule = true;
   const t = document.getElementById('titre'); if (t) t.textContent = '📋 Déroulé du jour';
   const ret = document.getElementById('retour'); if (ret) ret.style.display = '';
   const barre = document.getElementById('barre'); if (barre) barre.style.display = 'none';
