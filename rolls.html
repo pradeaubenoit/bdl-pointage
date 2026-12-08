@@ -896,6 +896,24 @@ VUES.vidages=async function(){
     '<div class="carte noprint"><label>Jour : <input id="vJ" type="date" value="'+j+'" max="'+auj+'"></label> &nbsp;<button class="btn" id="vImp">🖨 Imprimer</button></div>'+
     '<div class="carte"><b>'+rows.length+' vidage'+(rows.length>1?'s':'')+'</b> — '+titreJ+
       (Object.keys(parLav).length?'<div class="s" style="margin-top:6px">'+Object.keys(parLav).sort().map(function(L){return esc(L)+' : '+parLav[L];}).join(' &nbsp;·&nbsp; ')+'</div>':'')+'</div>';
+  // 📊 décompte par client : vidés + reste sale = la « série » (comme le laveur la voit au tunnel). Le reste n'a de sens que pour aujourd'hui (parc actuel).
+  var estAuj=(j===auj);
+  var parClient={};rows.forEach(function(r){var c=r.client||'—';parClient[c]=(parClient[c]||0)+1;});
+  var clientsV=Object.keys(parClient).filter(function(c){return c!=='—';}).sort(function(a,b){return a.localeCompare(b,'fr');});
+  var reste={};
+  if(estAuj&&clientsV.length){
+    try{var res=await Promise.all(clientsV.map(function(c){return q(sb.rpc('roll_sales_client',{p_client:c})).then(function(n){return Number(n||0);},function(){return null;});}));
+      clientsV.forEach(function(c,i){reste[c]=res[i];});}catch(e){}
+  }
+  var ligneCli=function(c){
+    var vid=parClient[c],r=reste[c];
+    if(!estAuj)return '<tr><td>'+esc(c)+'</td><td style="text-align:center"><b>'+vid+'</b></td></tr>';
+    if(r==null)return '<tr><td>'+esc(c)+'</td><td style="text-align:center"><b>'+vid+'</b></td><td class="s" style="text-align:center">—</td></tr>';
+    var tot=vid+r;
+    return '<tr><td>'+esc(c)+'</td><td style="text-align:center"><b>'+vid+'</b> sur '+tot+'</td><td style="text-align:center">'+(r===0?'<span style="color:#15803d;font-weight:700">✅ tout lavé</span>':'<span style="color:#b26a00;font-weight:700">reste '+r+'</span>')+'</td></tr>';
+  };
+  if(clientsV.length)h+='<div class="carte"><h2 style="margin:0 0 6px">📊 Par client'+(estAuj?' — vidés sur la série':' (jour passé : vidés seulement)')+'</h2>'+
+     '<table><thead><tr><th>Client</th><th style="text-align:center">Vidés'+(estAuj?' / série':'')+'</th>'+(estAuj?'<th style="text-align:center">État</th>':'')+'</tr></thead><tbody>'+clientsV.map(ligneCli).join('')+'</tbody></table></div>';
   if(!rows.length)h+='<div class="carte">Aucun vidage enregistré ce jour-là.</div>';
   else h+='<div class="carte"><table><thead><tr><th>Heure</th><th>Chariot</th><th>Client</th><th>Laveur</th></tr></thead><tbody>'+
     rows.map(function(r){return '<tr'+(idDe[r.numero]?' data-r="'+esc(idDe[r.numero])+'" style="cursor:pointer"':'')+'><td>'+hm(r.heure)+'</td><td><b>'+esc(r.numero)+'</b></td><td>'+esc(r.client||'—')+'</td><td>'+esc(r.laveur||'—')+'</td></tr>';}).join('')+
