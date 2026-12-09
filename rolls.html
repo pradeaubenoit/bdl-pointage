@@ -730,6 +730,23 @@ VUES.maintenance=async function(){
   var ids=hs.map(function(r){return r.id;}),rangs={},anos={},pts={};
   try{var sc=await q(sb.from('rolls_scans').select('roll_id,etape,personne,quand').in('roll_id',ids).in('etape',['range_maintenance','anomalie_maintenance','present_maintenance','absent_maintenance']).order('quand',{ascending:false}).limit(4000));
     sc.forEach(function(x){if(x.etape==='range_maintenance'&&!rangs[x.roll_id])rangs[x.roll_id]=x;if(x.etape==='anomalie_maintenance'&&!anos[x.roll_id])anos[x.roll_id]=x;if((x.etape==='present_maintenance'||x.etape==='absent_maintenance')&&!pts[x.roll_id])pts[x.roll_id]=x;});}catch(e){}
+  // 🧾 Responsabilités : un chariot EN PANNE rempli par l'atelier sans avoir été vidé au tunnel (le laveur n'a pas fait son travail)
+  var flux=[],videJour={};
+  try{
+    flux=await q(sb.from('rolls_scans').select('roll_id,etape,personne,quand,client').in('roll_id',ids).in('etape',['rempli','vide','charge','livre']).order('quand',{ascending:true}).limit(6000));
+    var dJ=new Date(Date.now()-21*24*3600*1000).toISOString();
+    (await q(sb.from('rolls_scans').select('personne,quand').eq('etape','vide').gte('quand',dJ).limit(8000))).forEach(function(x){var p=x.personne||'';if(!p||/^Bureau/.test(p))return;var d=String(x.quand).slice(0,10);(videJour[d]=videJour[d]||{})[p]=(videJour[d][p]||0)+1;});
+  }catch(e){}
+  function laveurDuJour(d){var m=videJour[d];if(!m)return null;var best=null,n=-1;Object.keys(m).forEach(function(p){if(m[p]>n){n=m[p];best=p;}});return best;}
+  var incidents=[];
+  hs.forEach(function(r){
+    var sr=flux.filter(function(s){return s.roll_id===r.id&&(!r.hs_depuis||s.quand>=r.hs_depuis);});
+    var remplis=sr.filter(function(s){return s.etape==='rempli';});
+    if(!remplis.length)return;   // pas rempli depuis la panne → pas d'incident
+    var dr=remplis[remplis.length-1];
+    var videAvant=sr.some(function(s){return s.etape==='vide'&&s.quand<dr.quand;});
+    incidents.push({r:r,atelier:dr.personne||'?',quand:dr.quand,vide:videAvant,laveur:videAvant?null:laveurDuJour(String(dr.quand).slice(0,10))});
+  });
   // tri : repartis en livraison (pas à l'atelier) à part ; puis, sur place, ce que le laveur a validé vs pas encore
   var dehors=hs.filter(function(r){return r.etat==='chauffeur'||r.etat==='client';});
   var surPlace=hs.filter(function(r){return r.etat!=='chauffeur'&&r.etat!=='client';});
@@ -744,6 +761,16 @@ VUES.maintenance=async function(){
     return '<tr><td><b>'+esc(r.numero)+'</b></td><td>'+esc(r.hs_motif||'—')+'</td><td>'+(r.hs_depuis?fmtQ(r.hs_depuis):'—')+(r.hs_par?' <span class="s">('+esc(r.hs_par)+')</span>':'')+'</td><td>'+statut+'</td><td>'+ptxt+'</td><td class="noprint"><button class="btn" data-ano="'+r.id+'" data-num="'+esc(r.numero)+'">⚠ Anomalie</button></td></tr>';
   };
   var teteHs='<thead><tr><th>Chariot</th><th>Motif</th><th>Depuis</th><th>Rangé (laveur)</th><th>Dernier pointage</th><th class="noprint"></th></tr></thead>';
+  if(incidents.length){
+    h+='<div class="carte" style="border-color:var(--rouge)"><h2 style="margin:0 0 4px;color:var(--rouge)">⚠ Responsabilités — chariots en panne ressortis à tort ('+incidents.length+')</h2>'+
+      '<div class="s" style="margin-bottom:8px">Un chariot EN PANNE a été <b>rempli</b> sans avoir été <b>vidé au tunnel</b> : chacun doit prendre ses responsabilités.</div>'+
+      '<table><thead><tr><th>Chariot</th><th>Rempli par (atelier)</th><th>Vidé au tunnel ?</th><th>Où il est</th></tr></thead><tbody>'+
+      incidents.map(function(x){var r=x.r;
+        var ou=r.etat==='chauffeur'?('🚚 camion'+(r.personne?' de '+esc(r.personne):'')+(r.client?' · '+esc(r.client):'')):(r.etat==='client'?'🏨 chez '+esc(r.client||'?'):'🏭 à la BdL');
+        var lav=x.vide?'<span style="color:#15803d;font-weight:700">✅ vidé</span>':('<span style="color:var(--rouge);font-weight:700">❌ non vidé</span>'+(x.laveur?' — laveur du jour : <b>'+esc(x.laveur)+'</b>':' <span class="s">(aucun laveur au tunnel ce jour)</span>'));
+        return '<tr><td><b>'+esc(r.numero)+'</b><div class="s">'+esc(r.hs_motif||'')+'</div></td><td><b>'+esc(x.atelier)+'</b> <span class="s">'+fmtQ(x.quand)+'</span></td><td>'+lav+'</td><td>'+ou+'</td></tr>';
+      }).join('')+'</tbody></table></div>';
+  }
   h+='<div class="carte"><h2 style="margin:0 0 4px;color:#15803d">✅ À contrôler ce matin — vidés et rangés par le laveur ('+pret.length+')</h2>'+
      '<div class="s" style="margin-bottom:8px">Ceux-là sont vides et devant l\'atelier : tu peux les prendre.</div>'+
      (pret.length?'<table>'+teteHs+'<tbody>'+pret.map(ligneHs).join('')+'</tbody></table>':'<div class="s">Aucun chariot rangé par le laveur pour l\'instant.</div>')+'</div>';
