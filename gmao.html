@@ -726,6 +726,11 @@ VUES.bon=async function(id,extra){
     suites=await q(sb.from('gmao_interventions').select('id,numero,titre,statut').eq('suite_de',id));
     if(b.suite_de)parent=(await q(sb.from('gmao_interventions').select('id,numero,titre').eq('id',b.suite_de)))[0]||null;
   }catch(x){}}
+  var bonsLies=[],lienDe={};   // bons liés entre eux (même endroit, interventions différentes)
+  try{var liens=await q(sb.from('gmao_liens_bons').select('id,bon_a,bon_b').or('bon_a.eq.'+id+',bon_b.eq.'+id));
+    var autresIds=liens.map(function(x){var a=(x.bon_a===id)?x.bon_b:x.bon_a;lienDe[a]=x.id;return a;});
+    if(autresIds.length)bonsLies=await q(sb.from('gmao_interventions').select('id,numero,titre,statut').in('id',autresIds));
+  }catch(x){}
   if(fini&&b.duree_min!=null)tp.min=+b.duree_min;
   var L=lignesCheck(b.description), items=L.filter(function(x){return !x.libre;}), nbFait=items.filter(function(x){return x.fait;}).length;
   function quiCoche(txt){var r=null;msgs.forEach(function(m){var t=m.texte||'';if(m.auteur==='•'&&t.indexOf('☑')===0&&t.indexOf('« '+txt+' »')>0)r=m;});return r;}
@@ -739,6 +744,7 @@ VUES.bon=async function(id,extra){
      e?'<div><b>Machine :</b> <a href="#eq/'+e.id+'">'+esc(chemin(e))+'</a> <span class="etiq">'+esc(e.code)+'</span>'+(fini?'':' <button class="btn l sm" id="bChMach">changer de machine</button>')+'</div>':'<div><b>Machine :</b> — <button class="btn l sm" id="bChMach">choisir</button></div>')+
     (parent?'<div style="margin-top:4px">↩ Suite de <a href="#bon/'+parent.id+'">'+numBT(parent.numero)+' · '+esc(parent.titre)+'</a></div>':'')+
     (suites.length?'<div style="margin-top:4px">➡ Suite prévue : '+suites.map(function(x){return '<a href="#bon/'+x.id+'">'+numBT(x.numero)+'</a> '+badgeStatut(x.statut);}).join(' ')+'</div>':'')+
+    (bonsLies.length?'<div style="margin-top:4px">🔗 Bons liés : '+bonsLies.map(function(x){return '<a href="#bon/'+x.id+'">'+numBT(x.numero)+'</a> '+esc((x.titre||'').slice(0,40))+' '+badgeStatut(x.statut)+' <span data-dellien="'+lienDe[x.id]+'" title="Délier" style="cursor:pointer;color:#b00;font-weight:700">✕</span>';}).join(' &nbsp;·&nbsp; ')+'</div>':'')+
     // v9.17 - La pièce attendue est visible sur le bon (désignation, réf., fournisseur, état de la commande)
     (cmds.length?'<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--orange2)"><b>🛒 Pièce'+(cmds.length>1?'s':'')+' en commande pour ce bon</b>'+cmds.map(function(c){var a=c.article_id?ARTID[c.article_id]:null;
       return '<div style="margin-top:4px">'+(c.quantite&&c.quantite!=1?c.quantite+' × ':'')+(a?'<a href="#art/'+a.id+'"><b>'+esc(c.designation)+'</b></a>':'<b>'+esc(c.designation)+'</b>')+(c.ref?' <span class="etiq">réf. '+esc(c.ref)+'</span>':'')+(c.fournisseur?' <span class="etiq">· '+esc(c.fournisseur)+'</span>':'')+' '+badgeCmd(c.statut)+(a?'':' <button class="btn sm" data-fiche="'+c.id+'">➕ Créer la fiche pièce</button>')+'</div>';}).join('')+
@@ -756,7 +762,7 @@ VUES.bon=async function(id,extra){
     '<div class="actions" style="justify-content:flex-start">'+
       (!fini&&b.statut!=='Attente pièce'?'<button class="btn sm" id="bAtt">⏳ Attente pièce</button>':'')+
       (fini?'<button class="btn sm" id="bRouv">↺ Rouvrir</button>':'')+
-      '<button class="btn sm" id="bMail">✉ Écrire au prestataire</button><button class="btn sm" id="bRepM">📥 Ajouter leur réponse</button><button class="btn sm" id="bSuite">🔁 Suite à donner / commander une pièce</button>'+(b.preventif_id?'':'<button class="btn sm" id="bVersPrev">🗓 En faire un plan préventif</button><button class="btn sm" id="bRattPrev">🔗 Rattacher à un préventif existant</button>')+'<button class="btn sm l" id="bEdit">✎ Modifier / confier</button><button class="btn sm l" onclick="qrTel()">📱 Sur le téléphone</button></div></div>';
+      '<button class="btn sm" id="bMail">✉ Écrire au prestataire</button><button class="btn sm" id="bRepM">📥 Ajouter leur réponse</button><button class="btn sm" id="bSuite">🔁 Suite à donner / commander une pièce</button>'+(b.preventif_id?'':'<button class="btn sm" id="bVersPrev">🗓 En faire un plan préventif</button><button class="btn sm" id="bRattPrev">🔗 Rattacher à un préventif existant</button>')+'<button class="btn sm" id="bLier">🔗 Lier à un autre bon</button><button class="btn sm l" id="bEdit">✎ Modifier / confier</button><button class="btn sm l" onclick="qrTel()">📱 Sur le téléphone</button></div></div>';
   if(fini){
     html+='<div class="carte" style="background:var(--vert2)"><h2>✓ Terminé le '+fmtDH(b.fin)+(b.intervenant?' par '+esc(b.intervenant):'')+'</h2><div style="white-space:pre-wrap">'+esc(b.rapport||'')+'</div>'+
       '<div class="stats" style="margin-top:8px"><div><span class="etiq">Temps passé</span><b>'+fmtMin(b.duree_min)+'</b></div>'+(prevu?'<div><span class="etiq">Prévu</span><b>'+fmtMin(prevu)+'</b></div>':'')+'<div><span class="etiq">Arrêt machine</span><b>'+fmtDuree(+b.arret_min||0)+'</b></div></div>'+
@@ -793,6 +799,8 @@ VUES.bon=async function(id,extra){
   if($('bFin'))$('bFin').onclick=function(){terminerBon(b,tempsPasse(msgs).min,items.length-nbFait,msgs);};
   if($('bVersPrev'))$('bVersPrev').onclick=function(){if(!b.equipement_id){toast('Choisis d\'abord la machine du bon');return;}editerPrev(null,b.equipement_id,null,b);};
   if($('bRattPrev'))$('bRattPrev').onclick=function(){rattacherPreventif(b);};
+  if($('bLier'))$('bLier').onclick=function(){lierBon(b);};
+  document.querySelectorAll('[data-dellien]').forEach(function(s){s.onclick=async function(){if(!confirm('Délier ce bon ?'))return;try{await q(sb.from('gmao_liens_bons').delete().eq('id',s.dataset.dellien));route();}catch(x){erreur(x);}};});
   if($('bVal'))$('bVal').onclick=async function(){try{await q(sb.from('gmao_interventions').update({valide_par:NOM,valide_le:new Date().toISOString()}).eq('id',id));await logSys(id,'✔ '+NOM+' valide le travail');if(b.preventif_id)await chargerTout();route();}catch(x){erreur(x);}};
   document.querySelectorAll('[data-ck]').forEach(function(d){d.onclick=async function(){
     var i=+d.dataset.ck,lignes=String(b.description||'').split('\n'),it=L[i],nv=!it.fait;
@@ -1460,6 +1468,29 @@ VUES.preventif=async function(){
   $('main').innerHTML='<h1 class="titre">Maintenance préventive <button class="btn p sm" style="float:right" onclick="editerPrev()">+ Plan préventif</button></h1>'+
     '<div class="carte">'+(l.length?l.map(function(p){return p.actif?lignePrev(p):lignePrev(p).replace('class="ligne"','class="ligne" style="opacity:.45"');}).join(''):'<div class="vide">Aucun plan. Exemple : « Graissage paliers sécheuse — tous les 30 jours ».</div>')+'</div>';
 };
+/* Lier ce bon à d'autres bons (même endroit, interventions différentes) : lien à double sens via gmao_liens_bons. */
+async function lierBon(b){
+  var exclure={};exclure[b.id]=1;
+  try{var ex=await q(sb.from('gmao_liens_bons').select('bon_a,bon_b').or('bon_a.eq.'+b.id+',bon_b.eq.'+b.id));ex.forEach(function(x){exclure[x.bon_a]=1;exclure[x.bon_b]=1;});}catch(e){}
+  var mm=b.equipement_id;
+  var tous=await q(sb.from('gmao_interventions').select('id,numero,titre,statut,equipement_id,cree_le').order('cree_le',{ascending:false}).limit(400));
+  tous=tous.filter(function(x){return !exclure[x.id];});
+  tous.sort(function(a,c){return (a.equipement_id===mm?0:1)-(c.equipement_id===mm?0:1);});
+  ouvrir('<h3>🔗 Lier à un autre bon</h3><p class="etiq">Les bons de la même machine sont proposés en premier. Le lien marche dans les deux sens.</p>'+
+    '<input id="lbQ" placeholder="Chercher : n° de bon, mot…" style="width:100%;margin-bottom:8px">'+
+    '<div id="lbL" style="max-height:52vh;overflow:auto"></div>'+
+    '<div class="actions"><button class="btn l" onclick="fermer()">Fermer</button></div>');
+  function rendre(q0){
+    q0=(q0||'').toLowerCase();
+    var l=tous.filter(function(x){return !q0||(numBT(x.numero)+' '+(x.titre||'')).toLowerCase().indexOf(q0)>=0;}).slice(0,80);
+    $('lbL').innerHTML=l.length?l.map(function(x){return '<button class="btn" style="display:block;width:100%;text-align:left;margin:4px 0" data-lb="'+x.id+'">'+numBT(x.numero)+' · '+esc((x.titre||'').slice(0,55))+(x.equipement_id===mm?' <span class="etiq">même machine</span>':'')+' '+badgeStatut(x.statut)+'</button>';}).join(''):'<div class="vide">Aucun bon trouvé.</div>';
+    document.querySelectorAll('[data-lb]').forEach(function(btn){btn.onclick=async function(){
+      try{await q(sb.from('gmao_liens_bons').insert({bon_a:b.id,bon_b:btn.dataset.lb}));fermer();toast('🔗 Bons liés');route();}catch(e){erreur(e);}
+    };});
+  }
+  rendre('');
+  $('lbQ').oninput=function(){rendre(this.value);};
+}
 /* Rattacher un bon EXISTANT à un plan préventif de sa machine : le bon « compte » comme ce préventif, et en le terminant la date du plan se met à jour. */
 function rattacherPreventif(b){
   if(!b.equipement_id){toast('Choisis d\'abord la machine du bon');return;}
