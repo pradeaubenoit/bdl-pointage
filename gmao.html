@@ -1007,8 +1007,8 @@ function editerBon(b){
   ouvrir('<h3>Modifier '+numBT(b.numero)+'</h3><label>Titre</label><input id="ebT" value="'+esc(b.titre)+'"><label>Description (une ligne « ☐ … » = un point à cocher)</label><textarea id="ebD">'+esc(b.description||'')+'</textarea>'+
     '<div class="grille"><div><label>Type</label><select id="ebTy">'+['Curatif','Préventif','Amélioration','Sécurité','Bâtiment','Contrat'].map(function(x){return '<option'+(x===b.type?' selected':'')+'>'+x+'</option>';}).join('')+'</select></div>'+
     '<div><label>Priorité</label><select id="ebP">'+['Normale','Urgente','Basse'].map(function(x){return '<option'+(x===b.priorite?' selected':'')+'>'+x+'</option>';}).join('')+'</select></div>'+
-    '<div><label>Intervenant</label><input id="ebI" value="'+esc(b.intervenant||'')+'"></div><div><label>Machine arrêtée</label><select id="ebA"><option value="0">Non</option><option value="1"'+(b.machine_arretee?' selected':'')+'>Oui</option></select></div>'+
-    (V6?'<div><label>Confié à</label><input id="ebAs" list="dlPers" value="'+esc(b.assigne_a||'')+'"><datalist id="dlPers">'+PERS.map(function(p){return '<option value="'+esc(p.nom)+'">';}).join('')+'</datalist></div>'+
+    '<div><label>Intervenant</label><input id="ebI" list="dlPers" value="'+esc(b.intervenant||'')+'"></div><div><label>Machine arrêtée</label><select id="ebA"><option value="0">Non</option><option value="1"'+(b.machine_arretee?' selected':'')+'>Oui</option></select></div>'+
+    (V6?'<div><label>Confié à</label><input id="ebAs" list="dlPers" value="'+esc(b.assigne_a||'')+'"><datalist id="dlPers">'+PERS.map(function(p){return '<option value="'+esc(p.nom)+'">';}).join('')+PART.map(function(x){return '<option value="'+esc(x.nom)+'" label="🏢 prestataire">';}).join('')+'</datalist></div>'+
       '<div><label>Prévu le</label><input id="ebPl" type="date" value="'+(b.prevu_le||'')+'"></div><div><label>Temps prévu (minutes)</label><input id="ebTp" inputmode="numeric" value="'+(b.temps_prevu_min||'')+'"></div>':'')+
     '</div><div class="actions"><button class="btn r sm" id="ebX" style="margin-right:auto">Supprimer</button><button class="btn" onclick="fermer()">Annuler</button><button class="btn p" id="ebO">Enregistrer</button></div>');
   $('ebO').onclick=async function(){
@@ -1777,7 +1777,10 @@ VUES.par=async function(id){
   if(!V2)return pasV2();
   var x=PART.find(function(p){return p.id===id;});if(!x){$('main').innerHTML='<div class="carte">Introuvable.</div>';return;}
   var arts=piecesDuPart(x), eqs=EQ.filter(function(e){return norm(e.marque)===norm(x.nom);});
-  var bons=await q(sb.from('gmao_interventions').select('*').eq('intervenant',x.nom).order('cree_le',{ascending:false}).limit(50));
+  var bInt=await q(sb.from('gmao_interventions').select('*').eq('intervenant',x.nom).order('cree_le',{ascending:false}).limit(50));
+  var bConf=await q(sb.from('gmao_interventions').select('*').eq('assigne_a',x.nom).order('cree_le',{ascending:false}).limit(50));   // BT « confiés à » ce prestataire (en plus de ceux où il est « Intervenant »)
+  var vus={},bons=[];bInt.concat(bConf).forEach(function(b){if(!vus[b.id]){vus[b.id]=1;bons.push(b);}});
+  bons.sort(function(a,b){return String(b.cree_le||'').localeCompare(String(a.cree_le||''));});
   function ck(k,l){return '<label style="display:flex;gap:6px;align-items:center;color:var(--txt);font-size:14px;margin:4px 12px 4px 0"><input type="checkbox" id="pt'+k+'" style="width:auto"'+(x[k]?' checked':'')+'> '+l+'</label>';}
   $('main').innerHTML='<div class="chemin"><a href="#partenaires">← Partenaires</a></div><h1 class="titre">'+esc(x.nom)+'</h1>'+
     '<div class="carte"><div class="grille"><div><label>Nom</label><input id="ptNom" value="'+esc(x.nom)+'"></div><div><label>Contact</label><input id="ptC" value="'+esc(x.contact||'')+'" placeholder="Nom du commercial / technicien"></div>'+
