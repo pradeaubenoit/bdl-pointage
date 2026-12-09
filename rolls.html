@@ -747,8 +747,9 @@ VUES.maintenance=async function(){
     if(!remplis.length&&!sorties.length&&!repartiMtn)return;   // en panne mais pas remis en circulation → pas d'incident
     var evt=remplis.length?remplis[remplis.length-1]:(sorties.length?sorties[sorties.length-1]:{quand:r.maj_le});
     var qev=evt.quand||r.maj_le||'~';
-    var videAvant=sr.some(function(s){return s.etape==='vide'&&s.quand<qev;});
-    incidents.push({r:r,atelier:remplis.length?(remplis[remplis.length-1].personne||'?'):null,quand:qev,vide:videAvant,laveur:videAvant?null:laveurDuJour(String(qev).slice(0,10))});
+    // « bien vidé ? » = vidé au tunnel par un LAVEUR (pas le bureau) APRÈS la remise en circulation (sinon le laveur ne l'a pas pointé)
+    var videOk=sr.some(function(s){return s.etape==='vide'&&s.quand>qev&&!/^Bureau/.test(s.personne||'');});
+    incidents.push({r:r,atelier:remplis.length?(remplis[remplis.length-1].personne||'?'):null,quand:qev,vide:videOk,laveur:videOk?null:laveurDuJour(String(qev).slice(0,10))});
   });
   // tri : repartis en livraison (pas à l'atelier) à part ; puis, sur place, ce que le laveur a validé vs pas encore
   var dehors=hs.filter(function(r){return r.etat==='chauffeur'||r.etat==='client';});
