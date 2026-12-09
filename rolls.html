@@ -733,7 +733,7 @@ VUES.maintenance=async function(){
   // 🧾 Responsabilités : un chariot EN PANNE rempli par l'atelier sans avoir été vidé au tunnel (le laveur n'a pas fait son travail)
   var flux=[],videJour={};
   try{
-    flux=await q(sb.from('rolls_scans').select('roll_id,etape,personne,quand,client').in('roll_id',ids).in('etape',['rempli','vide','charge','livre','rentre']).order('quand',{ascending:true}).limit(6000));
+    flux=await q(sb.from('rolls_scans').select('roll_id,etape,personne,quand,client,note').in('roll_id',ids).in('etape',['rempli','vide','charge','livre','rentre']).order('quand',{ascending:true}).limit(6000));
     var laveurs={};PERS.forEach(function(p){if(/laveur/i.test(p.role||''))laveurs[p.nom]=1;});   // seuls les salariés « laveur » sont responsables du tunnel
     var dJ=new Date(Date.now()-21*24*3600*1000).toISOString();
     (await q(sb.from('rolls_scans').select('personne,quand,note').eq('etape','vide').gte('quand',dJ).limit(8000))).forEach(function(x){var p=x.personne||'';if(!p||!laveurs[p])return;if(/incident|correction|corr\.|purge|regroupement|rattrapage|redescendu|déplacé|vrac|corrig/i.test(x.note||''))return;var d=String(x.quand).slice(0,10);(videJour[d]=videJour[d]||{})[p]=(videJour[d][p]||0)+1;});   // vrais vidages tunnel seulement (pas les corrections)
@@ -750,9 +750,14 @@ VUES.maintenance=async function(){
     if(!remis&&!saleMtn)return;
     var evt=remplis.length?remplis[remplis.length-1]:(sorties.length?sorties[sorties.length-1]:(rentres.length?rentres[rentres.length-1]:{quand:r.maj_le}));
     var qev=evt.quand||r.maj_le||'~';
-    // « bien vidé ? » = vidé au tunnel par un LAVEUR (pas le bureau) APRÈS ce passage (sinon le laveur ne l'a pas pointé)
-    var videOk=sr.some(function(s){return s.etape==='vide'&&s.quand>qev&&!/^Bureau/.test(s.personne||'');});
-    incidents.push({r:r,atelier:remplis.length?(remplis[remplis.length-1].personne||'?'):(remis?'__bloque__':null),quand:qev,vide:videOk,laveur:videOk?null:laveurDuJour(String(qev).slice(0,10))});
+    var corrNote=/incident|correction|corr\.|purge|regroupement|rattrapage|redescendu|déplacé|vrac|corrig/i;
+    // « bien vidé ? » = un vrai vidage tunnel par un LAVEUR (pas le bureau, pas une correction) APRÈS ce passage
+    var videOk=sr.some(function(s){return s.etape==='vide'&&s.quand>qev&&!/^Bureau/.test(s.personne||'')&&!corrNote.test(s.note||'');});
+    // atelier : le scan « rempli » si enregistré ; sinon la personne (atelier) qui a régularisé le chariot non vidé pour l'utiliser
+    var atel;
+    if(remplis.length)atel=remplis[remplis.length-1].personne||'?';
+    else{var incV=sr.filter(function(s){return s.etape==='vide'&&/incident|non vid/i.test(s.note||'')&&!/^Bureau/.test(s.personne||'');});atel=incV.length?incV[incV.length-1].personne:(remis?'__bloque__':null);}
+    incidents.push({r:r,atelier:atel,quand:qev,vide:videOk,laveur:videOk?null:laveurDuJour(String(qev).slice(0,10))});
   });
   // tri : repartis en livraison (pas à l'atelier) à part ; puis, sur place, ce que le laveur a validé vs pas encore
   var dehors=hs.filter(function(r){return r.etat==='chauffeur'||r.etat==='client';});
