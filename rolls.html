@@ -320,10 +320,13 @@ async function historique(id){
     if(!confirm(r.numero+' : chargé, plein de linge propre pour « '+c+' », dans le camion de '+nom+' ?'))return;
     var qui='Bureau',quand=new Date().toISOString();
     try{var u=await sb.auth.getUser();if(u&&u.data&&u.data.user&&u.data.user.email)qui='Bureau ('+u.data.user.email.split('@')[0]+')';}catch(x){}
-    // caler le « chargé » sur le chargement du chauffeur ce jour-là (dernier scan « chargé » de lui), sinon il tombe « resté au quai » dans sa tournée
+    // caler le « chargé » sur le chargement du chauffeur ce jour-là, MAIS après le dernier scan du chariot (sinon il est considéré « dépassé » et disparaît du déroulé)
     try{var d0c=new Date();d0c.setHours(0,0,0,0);
       var ch0=await q(sb.from('rolls_scans').select('quand').eq('etape','charge').eq('personne',nom).gte('quand',d0c.toISOString()).order('quand',{ascending:false}).limit(1));
-      if(ch0&&ch0[0]&&ch0[0].quand)quand=ch0[0].quand;}catch(x){}
+      var qCale=(ch0&&ch0[0]&&ch0[0].quand)?ch0[0].quand:quand;
+      var dl=await q(sb.from('rolls_scans').select('quand').eq('roll_id',id).order('quand',{ascending:false}).limit(1));
+      var qLast=(dl&&dl[0]&&dl[0].quand)?new Date(new Date(dl[0].quand).getTime()+1000).toISOString():null;
+      quand=(qLast&&new Date(qLast)>new Date(qCale))?qLast:qCale;}catch(x){}
     try{
       await q(sb.from('rolls_scans').insert({roll_id:id,etape:'charge',client:c,personne:nom,quand:quand,note:'chargé dans le camion de '+nom+' (corr. bureau, par '+qui+')'}));
       var maj={etat:'chauffeur',client:c,personne:nom,maj_le:quand};
