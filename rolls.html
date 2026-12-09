@@ -883,6 +883,25 @@ function scansTournee(sc){
   return sc.filter(function(s){return s.etape!=='rempli'&&s.etape!=='vide';});
 }
 var jourV=null;
+/* Supprimer un vidage saisi par erreur (bureau) : on efface le scan « vide », et si c'était le dernier scan du chariot on le remet dans l'état d'avant (en général « sale », à relaver). */
+async function supprimerVidage(rid,quand,numero,client,heure){
+  if(!rid)return;
+  if(!confirm('🗑 Supprimer ce vidage ?\n\n'+numero+(client?' ('+client+')':'')+(heure?' — '+heure:'')+'\n\nLe chariot repasse à son état d\'avant le vidage (le plus souvent « sale à la BdL », à relaver) et sort du décompte du jour.'))return;
+  try{
+    var sc=await q(sb.from('rolls_scans').select('id,etape,client,quand').eq('roll_id',rid).order('quand',{ascending:false}).limit(300));
+    var idx=sc.findIndex(function(x){return x.quand===quand&&x.etape==='vide';});
+    if(idx<0)idx=sc.findIndex(function(x){return x.etape==='vide';});
+    if(idx<0){alert('Vidage introuvable (déjà supprimé ?).');route();return;}
+    await q(sb.from('rolls_scans').delete().eq('id',sc[idx].id));
+    if(idx===0){   // c'était le dernier scan du chariot : on restaure l'état précédent
+      var prec=sc[1],ETA={rempli:'pret',charge:'chauffeur',livre:'client',repris:'retour',rentre:'sale',vide:'bdl',purge_bureau:'bdl'};
+      var etat=prec?(ETA[prec.etape]||'sale'):'bdl';
+      var cli=etat==='bdl'?null:((prec&&prec.client)||client||null);
+      await q(sb.from('rolls').update({etat:etat,client:cli,maj_le:new Date().toISOString()}).eq('id',rid));
+    }
+    await charger();VUES.vidages();
+  }catch(e){alert('Suppression impossible : '+(e.message||e));}
+}
 VUES.vidages=async function(){
   var p2=function(n){return String(n).padStart(2,'0');},d=new Date();
   var auj=d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
@@ -916,13 +935,13 @@ VUES.vidages=async function(){
   if(clientsV.length)h+='<div class="carte"><h2 style="margin:0 0 6px">📊 Par client'+(estAuj?' — vidés sur la série':' (jour passé : vidés seulement)')+'</h2>'+
      '<table><thead><tr><th>Client</th><th style="text-align:center">Vidés'+(estAuj?' / série':'')+'</th>'+(estAuj?'<th style="text-align:center">État</th>':'')+'</tr></thead><tbody>'+clientsV.map(ligneCli).join('')+'</tbody></table></div>';
   if(!rows.length)h+='<div class="carte">Aucun vidage enregistré ce jour-là.</div>';
-  else h+='<div class="carte"><table><thead><tr><th>Heure</th><th>Chariot</th><th>Client</th><th>Laveur</th></tr></thead><tbody>'+
-    rows.map(function(r){return '<tr'+(idDe[r.numero]?' data-r="'+esc(idDe[r.numero])+'" style="cursor:pointer"':'')+'><td>'+hm(r.heure)+'</td><td><b>'+esc(r.numero)+'</b></td><td>'+esc(r.client||'—')+'</td><td>'+esc(r.laveur||'—')+'</td></tr>';}).join('')+
+  else h+='<div class="carte"><table><thead><tr><th>Heure</th><th>Chariot</th><th>Client</th><th>Laveur</th><th class="noprint"></th></tr></thead><tbody>'+
+    rows.map(function(r){return '<tr'+(idDe[r.numero]?' data-r="'+esc(idDe[r.numero])+'" style="cursor:pointer"':'')+'><td>'+hm(r.heure)+'</td><td><b>'+esc(r.numero)+'</b></td><td>'+esc(r.client||'—')+'</td><td>'+esc(r.laveur||'—')+'</td>'+(idDe[r.numero]?'<td class="noprint" style="text-align:center"><button class="btn l" data-dv="'+esc(idDe[r.numero])+'" data-dq="'+esc(r.heure)+'" data-dn="'+esc(r.numero)+'" data-dc="'+esc(r.client||'')+'" data-dh="'+hm(r.heure)+'" title="Supprimer ce vidage saisi par erreur" style="padding:0 9px;color:#b00;font-weight:700">✕</button></td>':'<td class="noprint"></td>')+'</tr>';}).join('')+
     '</tbody></table></div>';
   $('main').innerHTML=h;
   if($('vJ'))$('vJ').onchange=function(){jourV=this.value;VUES.vidages();};
   if($('vImp'))$('vImp').onclick=function(){window.print();};
-  $('main').onclick=function(e){var r=e.target.closest('[data-r]');if(r)historique(r.dataset.r);};
+  $('main').onclick=function(e){var x=e.target.closest('[data-dv]');if(x){supprimerVidage(x.dataset.dv,x.dataset.dq,x.dataset.dn,x.dataset.dc,x.dataset.dh);return;}var r=e.target.closest('[data-r]');if(r)historique(r.dataset.r);};
 };
 VUES.tournees=async function(){
   var p2=function(n){return String(n).padStart(2,'0');},d=new Date();
