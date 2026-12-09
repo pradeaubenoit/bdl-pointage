@@ -756,7 +756,7 @@ VUES.bon=async function(id,extra){
     '<div class="actions" style="justify-content:flex-start">'+
       (!fini&&b.statut!=='Attente pièce'?'<button class="btn sm" id="bAtt">⏳ Attente pièce</button>':'')+
       (fini?'<button class="btn sm" id="bRouv">↺ Rouvrir</button>':'')+
-      '<button class="btn sm" id="bMail">✉ Écrire au prestataire</button><button class="btn sm" id="bRepM">📥 Ajouter leur réponse</button><button class="btn sm" id="bSuite">🔁 Suite à donner / commander une pièce</button>'+(b.preventif_id?'':'<button class="btn sm" id="bVersPrev">🗓 En faire un plan préventif</button>')+'<button class="btn sm l" id="bEdit">✎ Modifier / confier</button><button class="btn sm l" onclick="qrTel()">📱 Sur le téléphone</button></div></div>';
+      '<button class="btn sm" id="bMail">✉ Écrire au prestataire</button><button class="btn sm" id="bRepM">📥 Ajouter leur réponse</button><button class="btn sm" id="bSuite">🔁 Suite à donner / commander une pièce</button>'+(b.preventif_id?'':'<button class="btn sm" id="bVersPrev">🗓 En faire un plan préventif</button><button class="btn sm" id="bRattPrev">🔗 Rattacher à un préventif existant</button>')+'<button class="btn sm l" id="bEdit">✎ Modifier / confier</button><button class="btn sm l" onclick="qrTel()">📱 Sur le téléphone</button></div></div>';
   if(fini){
     html+='<div class="carte" style="background:var(--vert2)"><h2>✓ Terminé le '+fmtDH(b.fin)+(b.intervenant?' par '+esc(b.intervenant):'')+'</h2><div style="white-space:pre-wrap">'+esc(b.rapport||'')+'</div>'+
       '<div class="stats" style="margin-top:8px"><div><span class="etiq">Temps passé</span><b>'+fmtMin(b.duree_min)+'</b></div>'+(prevu?'<div><span class="etiq">Prévu</span><b>'+fmtMin(prevu)+'</b></div>':'')+'<div><span class="etiq">Arrêt machine</span><b>'+fmtDuree(+b.arret_min||0)+'</b></div></div>'+
@@ -792,6 +792,7 @@ VUES.bon=async function(id,extra){
   if($('bRouv'))$('bRouv').onclick=function(){changer((+b.duree_min||0)>0?'En pause':'Demandé','↺ '+NOM+' rouvre le bon',V6?{valide_le:null,valide_par:null}:{});};
   if($('bFin'))$('bFin').onclick=function(){terminerBon(b,tempsPasse(msgs).min,items.length-nbFait,msgs);};
   if($('bVersPrev'))$('bVersPrev').onclick=function(){if(!b.equipement_id){toast('Choisis d\'abord la machine du bon');return;}editerPrev(null,b.equipement_id,null,b);};
+  if($('bRattPrev'))$('bRattPrev').onclick=function(){rattacherPreventif(b);};
   if($('bVal'))$('bVal').onclick=async function(){try{await q(sb.from('gmao_interventions').update({valide_par:NOM,valide_le:new Date().toISOString()}).eq('id',id));await logSys(id,'✔ '+NOM+' valide le travail');if(b.preventif_id)await chargerTout();route();}catch(x){erreur(x);}};
   document.querySelectorAll('[data-ck]').forEach(function(d){d.onclick=async function(){
     var i=+d.dataset.ck,lignes=String(b.description||'').split('\n'),it=L[i],nv=!it.fait;
@@ -1459,6 +1460,25 @@ VUES.preventif=async function(){
   $('main').innerHTML='<h1 class="titre">Maintenance préventive <button class="btn p sm" style="float:right" onclick="editerPrev()">+ Plan préventif</button></h1>'+
     '<div class="carte">'+(l.length?l.map(function(p){return p.actif?lignePrev(p):lignePrev(p).replace('class="ligne"','class="ligne" style="opacity:.45"');}).join(''):'<div class="vide">Aucun plan. Exemple : « Graissage paliers sécheuse — tous les 30 jours ».</div>')+'</div>';
 };
+/* Rattacher un bon EXISTANT à un plan préventif de sa machine : le bon « compte » comme ce préventif, et en le terminant la date du plan se met à jour. */
+function rattacherPreventif(b){
+  if(!b.equipement_id){toast('Choisis d\'abord la machine du bon');return;}
+  var nomEq=(EQID[b.equipement_id]||{}).nom||'';
+  var plans=PREV.filter(function(p){return p.equipement_id===b.equipement_id;});
+  if(!plans.length){ouvrir('<h3>🔗 Rattacher à un plan préventif</h3><p>Aucun plan préventif sur « '+esc(nomEq)+' ». Crée-le d\'abord avec « 🗓 En faire un plan préventif ».</p><div class="actions"><button class="btn p" onclick="fermer()">OK</button></div>');return;}
+  ouvrir('<h3>🔗 Rattacher au plan préventif</h3><p class="etiq">Machine : '+esc(nomEq)+'. En terminant ce bon, le plan choisi passera « fait aujourd\'hui » et ne sera plus en retard.</p>'+
+    plans.map(function(p){return '<button class="btn" style="display:block;width:100%;text-align:left;margin:6px 0" data-rp="'+p.id+'">🗓 '+esc(p.titre)+'</button>';}).join('')+
+    '<div class="actions"><button class="btn l" onclick="fermer()">Annuler</button></div>');
+  document.querySelectorAll('[data-rp]').forEach(function(btn){btn.onclick=async function(){
+    var pid=btn.dataset.rp,p=PREV.find(function(x){return x.id===pid;})||{};
+    try{
+      await q(sb.from('gmao_interventions').update({preventif_id:pid}).eq('id',b.id));
+      if(b.statut==='Terminé'){var d=String(b.fin||'').slice(0,10)||auj();await q(sb.from('gmao_preventifs').update({dernier:d}).eq('id',pid));}   // bon déjà terminé : on met tout de suite le plan à jour
+      await logSys(b.id,'🔗 '+NOM+' rattache le bon au préventif « '+(p.titre||'')+' »');
+      await chargerTout();fermer();toast('✓ Rattaché au plan préventif');route();
+    }catch(x){erreur(x);}
+  };});
+}
 async function editerPrev(pid,eqId,mesId,srcBon){
   var p=pid?PREV.find(function(x){return x.id===pid;}):{equipement_id:eqId||null,titre:'',periodicite_jours:30,checklist:'',dernier:null,actif:true};
   if(!pid&&srcBon){var Lb=lignesCheck(srcBon.description),it=Lb.filter(function(x){return !x.libre;});
