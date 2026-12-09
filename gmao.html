@@ -1472,6 +1472,8 @@ function rattacherPreventif(b){
   document.querySelectorAll('[data-rp]').forEach(function(btn){btn.onclick=async function(){
     var pid=btn.dataset.rp,p=PREV.find(function(x){return x.id===pid;})||{};
     try{
+      var dej=await q(sb.from('gmao_interventions').select('numero').eq('preventif_id',pid).neq('statut','Terminé').neq('id',b.id));   // garde-fou : un seul bon ouvert par préventif
+      if(dej&&dej.length&&!confirm('⚠ Un bon est déjà rattaché à « '+(p.titre||'ce plan')+' » : '+dej.map(function(x){return numBT(x.numero);}).join(', ')+'.\n\nPour éviter un doublon, garde un seul bon par préventif.\n\nRattacher quand même ?')){fermer();return;}
       await q(sb.from('gmao_interventions').update({preventif_id:pid}).eq('id',b.id));
       if(b.statut==='Terminé'){var d=String(b.fin||'').slice(0,10)||auj();await q(sb.from('gmao_preventifs').update({dernier:d}).eq('id',pid));}   // bon déjà terminé : on met tout de suite le plan à jour
       await logSys(b.id,'🔗 '+NOM+' rattache le bon au préventif « '+(p.titre||'')+' »');
