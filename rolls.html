@@ -902,9 +902,10 @@ VUES.vidages=async function(){
   var parClient={};rows.forEach(function(r){var c=r.client||'—';parClient[c]=(parClient[c]||0)+1;});
   var clientsV=Object.keys(parClient).filter(function(c){return c!=='—';}).sort(function(a,b){return a.localeCompare(b,'fr');});
   var reste={};
-  if(estAuj&&clientsV.length){
-    try{var res=await Promise.all(clientsV.map(function(c){return q(sb.rpc('roll_sales_client',{p_client:c})).then(function(n){return Number(n||0);},function(){return null;});}));
-      clientsV.forEach(function(c,i){reste[c]=res[i];});}catch(e){}
+  if(estAuj){   // reste = chariots réellement « sale à la BdL » (même source que la tuile), et non le parc dehors
+    try{var saleRows=await q(sb.rpc('roll_sale_bdl_par_client',{}));
+      if(Array.isArray(saleRows)){saleRows.forEach(function(x){if(x.client)reste[x.client]=Number(x.nb||0);});clientsV.forEach(function(c){if(reste[c]==null)reste[c]=0;});}
+    }catch(e){}
   }
   var ligneCli=function(c){
     var vid=parClient[c],r=reste[c];
