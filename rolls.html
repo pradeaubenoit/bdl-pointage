@@ -734,8 +734,9 @@ VUES.maintenance=async function(){
   var flux=[],videJour={};
   try{
     flux=await q(sb.from('rolls_scans').select('roll_id,etape,personne,quand,client').in('roll_id',ids).in('etape',['rempli','vide','charge','livre']).order('quand',{ascending:true}).limit(6000));
+    var laveurs={};PERS.forEach(function(p){if(/laveur/i.test(p.role||''))laveurs[p.nom]=1;});   // seuls les salariés « laveur » sont responsables du tunnel
     var dJ=new Date(Date.now()-21*24*3600*1000).toISOString();
-    (await q(sb.from('rolls_scans').select('personne,quand').eq('etape','vide').gte('quand',dJ).limit(8000))).forEach(function(x){var p=x.personne||'';if(!p||/^Bureau/.test(p))return;var d=String(x.quand).slice(0,10);(videJour[d]=videJour[d]||{})[p]=(videJour[d][p]||0)+1;});
+    (await q(sb.from('rolls_scans').select('personne,quand,note').eq('etape','vide').gte('quand',dJ).limit(8000))).forEach(function(x){var p=x.personne||'';if(!p||!laveurs[p])return;if(/incident|correction|corr\.|purge|regroupement|rattrapage|redescendu|déplacé|vrac|corrig/i.test(x.note||''))return;var d=String(x.quand).slice(0,10);(videJour[d]=videJour[d]||{})[p]=(videJour[d][p]||0)+1;});   // vrais vidages tunnel seulement (pas les corrections)
   }catch(e){}
   function laveurDuJour(d){var m=videJour[d];if(!m)return null;var best=null,n=-1;Object.keys(m).forEach(function(p){if(m[p]>n){n=m[p];best=p;}});return best;}
   var incidents=[];
