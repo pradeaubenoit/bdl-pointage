@@ -132,6 +132,7 @@ VUES.liste=async function(){
   document.querySelectorAll('[data-tri]').forEach(function(th){th.onclick=function(){var k=th.dataset.tri;TRI=(TRI===k&&k==='date')?'date-':(TRI==='date-'&&k==='date')?'date':k;try{localStorage.setItem('rolls_tri',TRI);}catch(e){}VUES.liste();};});
   document.querySelectorAll('[data-f]').forEach(function(x){x.onclick=function(){filtre=filtre===x.dataset.f?'':x.dataset.f;etatRech='';VUES.liste();};});   // la tuile s'ajoute à la recherche
   if($('rTout'))$('rTout').onclick=function(){filtre='';VUES.liste();};
+  $('main').onclick=null;   // ⚠ enlève un gestionnaire laissé par une autre vue (Vidages/Anomalies/Incidents) qui ouvrait la fiche sur toute la ligne
   $('rT').onclick=function(e){
     if(e.target.closest('[data-fiche]')){historique(e.target.closest('[data-fiche]').dataset.fiche);return;}   // clic sur la pastille ⓘ = ouvrir la fiche du chariot
     var tr=e.target.closest('[data-r]');if(!tr)return;
