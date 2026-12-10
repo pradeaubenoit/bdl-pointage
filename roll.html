@@ -888,6 +888,13 @@ async function ecranChargement(msg,d){
   if($('chRet'))$('chRet').onclick=function(){CHG='';ecranChargement(null,d);};
   $('chFinHaut').onclick=function(){$('chFin').onclick();};
   $('chFin').onclick=function(){
+    // ⚠ Garde-fou : le chauffeur valide-t-il sans avoir scanné un seul chariot LUI-MÊME aujourd'hui ?
+    var _ddc=null;try{_ddc=localStorage.getItem('roll_dernier_charge');}catch(e){}
+    var _scanAuj=_ddc&&String(_ddc).slice(0,10)===new Date().toISOString().slice(0,10);
+    if(!_scanAuj&&d.camion&&d.camion.length){
+      if(!confirm('⚠ Vous n\'avez scanné AUCUN chariot vous-même aujourd\'hui.\n\n'+d.camion.length+' chariot'+(d.camion.length>1?'s sont':' est')+' dans votre camion (pré-chargé'+(d.camion.length>1?'s':'')+' par le bureau).\n\nAvez-vous vraiment vérifié votre camion ?\n\nOK = je confirme et je pars\nAnnuler = je retourne vérifier / scanner'))return;
+      try{sb.rpc('roll_alerte',{p_personne:String(MOI.id),p_code:MOI.code,p_moment:'fin_sans_scan',p_client:null,p_charges:d.camion.length,p_restes:[],p_reponse:'⚠ chargement validé SANS aucun scan du chauffeur — '+d.camion.length+' chariot'+(d.camion.length>1?'s':'')+' dans le camion, tous pré-chargés par le bureau',p_detail:null}).then(function(){},function(){});}catch(e){}
+    }
     // Mes clients pas (entièrement) chargés : on demande si c'est normal, sinon on prévient l'atelier
     var pb=cl.filter(function(c){return (estFav(c)&&(g[c].vide||g[c].q.length))||(g[c].ch.length&&g[c].q.length);});
     var autres=cl.filter(function(c){return !estFav(c)&&!g[c].ch.length&&g[c].q.length;});
