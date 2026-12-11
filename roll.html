@@ -93,6 +93,7 @@ function dechNonRaz(client){var o=lire('roll_nonctrl_dech',null);if(!o||o.j!==jo
 function selChgGet(){var o=lire('roll_tournee',null);return (o&&o.j===jourIso())?o:null;}
 function selChgSet(clients){ecrire('roll_tournee',{j:jourIso(),clients:clients||[]});}
 function selChgRaz(){try{localStorage.removeItem('roll_tournee');}catch(e){}}
+function horsTournee(client){var s=selChgGet();if(!s||!client)return false;return !s.clients.some(function(z){return nrm(z)===nrm(client);});}
 function cleRep(c,q){return nrm(c)+'|'+(q||[]).slice().sort().join(',');}
 function dejaRepondu(c,q){return !!lire('roll_rep_'+jourIso(),{})[cleRep(c,q)];}
 /* Chargement obligatoire : après avoir vidé son camion (ou ouvert l'écran Chargement), le chauffeur est À LA BDL.
@@ -779,6 +780,7 @@ async function scan(etape,client,note){
     var _parCam=OUVERT_CAM&&OUVERT_CAM.n===INFO.numero&&(Date.now()-OUVERT_CAM.t<10*60e3);
     if(!_parCam&&ctrlVu(INFO.numero))dechNonAdd(INFO.numero,(client||(ARRET&&ARRET.client)||null));
   }
+  if(etape==='charge'&&INFO&&aRole('chauffeur')&&!aRole('bureau')&&horsTournee(INFO.client)){alert('✗ '+esc(INFO.numero)+' (« '+(INFO.client||'?')+' ») ne fait pas partie de ta tournée.\n\nSi tu l\'avais oublié, ajoute le client avec « ✏️ Changer ma sélection » sur l\'écran de chargement.');return;}
   if(etape==='charge'&&INFO){ if(!verifPlusTard())return; }   // 📅 chariot rempli pour un autre jour : on prévient + e-mail
   if(etape==='charge'&&INFO&&INFO.client){ if(!(await verifMauvaisJour(INFO.client)))return; }   // bon enregistré pour un autre jour : on prévient + e-mail
   if(etape==='charge'&&INFO&&INFO.client&&aRole('chauffeur')&&!aRole('bureau')&&favs().length&&!estFav(INFO.client)){   // client hors favoris : étiquette en double / mauvais chariot ?
@@ -1142,7 +1144,9 @@ async function reprendreRafale(){
 async function verifierPourCharger(n){   // → {ok:true,c:client} ou {msg,coul}
   var i=await sb.rpc('roll_info',{p_numero:n});if(i.error)throw i.error;var I=i.data;if(!I||!I.ok)throw new Error((I&&I.error)||'chariot inconnu');
   if(I.etat==='bdl'&&NUML!==null&&$('numFond')&&$('numFond').style.display==='flex'){fermerNumero();setTimeout(function(){traiterCode(n);},50);return {msg:'',coul:'#555e68',deja:true,fiche:true};}   // pas enregistré : on ouvre sa fiche pour lui donner un client
-  if(I.etat==='pret'){if(CHG&&I.client&&nrm(I.client)!==nrm(CHG))return {msg:'✗ STOP '+esc(n)+' est pour « '+esc(I.client)+' », pas pour « '+esc(CHG)+' »',coul:'#b3261e'};return {ok:true,c:I.client};}
+  if(I.etat==='pret'){if(CHG&&I.client&&nrm(I.client)!==nrm(CHG))return {msg:'✗ STOP '+esc(n)+' est pour « '+esc(I.client)+' », pas pour « '+esc(CHG)+' »',coul:'#b3261e'};
+    if(aRole('chauffeur')&&!aRole('bureau')&&horsTournee(I.client))return {msg:'✗ '+esc(n)+' ('+esc(I.client||'?')+') ne fait pas partie de ta tournée. Ajoute-le avec « ✏️ Changer ma sélection ».',coul:'#b3261e'};
+    return {ok:true,c:I.client};}
   if(I.etat==='chauffeur'&&MOI&&I.personne===MOI.nom)return {msg:'✓ '+esc(n)+' déjà dans votre camion',coul:'#555e68',deja:true};
   return {msg:'⚠ '+esc(n)+' : '+esc((ETATS[I.etat]||I.etat).toLowerCase())+(I.client?' ('+esc(I.client)+')':'')+' — pas chargé',coul:'#e67e00'};}
 async function validerRangeMaintenance(numero){
@@ -1189,6 +1193,7 @@ async function rafaleCode(t){
       else{bip(false);rafaleAff('⚠ '+esc(n)+' : '+esc((ETATS[I.etat]||I.etat).toLowerCase())+(I.client?' ('+esc(I.client)+')':'')+'<div style="font-size:16px">Linge PROPRE : pas vidé. Vérifiez ce chariot.</div>','#e67e00');}
     }else if(I.etat==='pret'){
       if(CHG&&I.client&&nrm(I.client)!==nrm(CHG)){bip(false);rafaleAff('✗ STOP '+esc(n)+'<div style="font-size:18px">est pour « '+esc(I.client)+' »,<br>pas pour « '+esc(CHG)+' »</div>','#b3261e');}
+      else if(RAF.mode==='charge'&&aRole('chauffeur')&&!aRole('bureau')&&horsTournee(I.client)){bip(false);rafaleAff('✗ '+esc(n)+'<div style="font-size:18px">« '+esc(I.client||'?')+' » n\'est pas dans ta tournée<div style="font-size:15px">(ajoute-le avec ✏️ Changer ma sélection)</div></div>','#b3261e');}
       else{RAF.ok.push({n:n,c:I.client});bip(true);rafaleAff('✓ '+esc(n)+' ('+RAF.ok.length+')<div style="font-size:18px">'+esc(I.client||'')+'</div>','#2e7d32');rafaleBas();}
     }else if(I.etat==='chauffeur'&&MOI&&I.personne===MOI.nom){rafaleAff('✓ '+esc(n)+' déjà dans votre camion','#555e68');}
     else if(I.etat==='bdl'){bip(false);rafaleAff('⚠ '+esc(n)+' n\'est enregistré pour aucun client<div style="font-size:16px">Plein ? Touchez Annuler, puis <b>N°</b> → '+esc(n)+' → « Il est PLEIN : charger pour un client… »</div>','#e67e00');}
