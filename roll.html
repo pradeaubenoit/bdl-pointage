@@ -731,7 +731,10 @@ function dejaFait(etape,client){
   var moi=MOI&&I.personne===MOI.nom;
   if(etape==='rempli'&&client&&nrm(client)!==nrm(I.client))return true||confirm('⚠ Ce chariot est déjà marqué « rempli » pour « '+I.client+' » ('+qui+').\n\nLe changer pour « '+client+' » ?');
   if(etape==='livre'&&client&&nrm(client)!==nrm(I.client))return true;
-  if(etape==='charge'&&!moi)return confirm('⚠ DÉJÀ FAIT : ce chariot est déjà chargé dans le camion de '+qui+'.\n\nLe passer dans votre camion ?');
+  if(etape==='charge'&&!moi){
+    if(aRole('chauffeur')&&!aRole('bureau')){alert('✗ IMPOSSIBLE : '+(I.numero||'ce chariot')+' est déjà chargé dans le camion de '+qui+'.\n\nUn chariot ne passe pas d\'un camion à un autre. Voyez avec le bureau.');return false;}
+    return confirm('⚠ DÉJÀ FAIT : ce chariot est déjà chargé dans le camion de '+qui+'.\n\nLe passer dans votre camion ? (bureau)');
+  }
   alert('✓ DÉJÀ FAIT : ce chariot est déjà « '+(LIB[etape]||etape)+' »'+(I.client&&etape!=='vide'?' ('+I.client+')':'')+' par '+qui+'.\n\nRien à faire.');
   return false;
 }
