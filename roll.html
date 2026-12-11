@@ -757,11 +757,6 @@ async function afficherResteSale(client){
 }
 async function scan(etape,client,note){
   if(!dejaFait(etape,client))return;
-  // ⚠ Anti-fausse-livraison : marquer « livré » sans avoir scanné le QR affiché CHEZ le client (arrivée « par liste ») est contournable depuis la BdL. On avertit + on prévient le bureau à chaque fois.
-  if(etape==='livre'&&aRole('chauffeur')&&!aRole('bureau')&&ARRET&&ARRET.src==='liste'){
-    if(!confirm('⚠ LIVRAISON SANS SCAN DU QR CLIENT ('+ARRET.client+').\n\nUne vraie livraison se valide en scannant le QR affiché CHEZ le client.\n\n⚠ Le bureau est prévenu de CHAQUE livraison faite sans QR.\n\nOK = je confirme que je suis VRAIMENT sur place\nAnnuler = je vais scanner le QR du client'))return;
-    try{sb.rpc('roll_alerte',{p_personne:MOI.id,p_code:MOI.code,p_moment:'livre_sans_qr',p_client:(client||ARRET.client||null),p_charges:null,p_restes:[(INFO&&INFO.numero)].filter(Boolean),p_reponse:'⚠ '+((INFO&&INFO.numero)||'?')+' marqué « livré » SANS scan du QR client (arrivée par liste) — chez '+(client||ARRET.client||'?'),p_detail:null}).then(function(){},function(){});}catch(e){}
-  }
   if(etape==='charge'&&INFO){ if(!verifPlusTard())return; }   // 📅 chariot rempli pour un autre jour : on prévient + e-mail
   if(etape==='charge'&&INFO&&INFO.client){ if(!(await verifMauvaisJour(INFO.client)))return; }   // bon enregistré pour un autre jour : on prévient + e-mail
   if(etape==='charge'&&INFO&&INFO.client&&aRole('chauffeur')&&!aRole('bureau')&&favs().length&&!estFav(INFO.client)){   // client hors favoris : étiquette en double / mauvais chariot ?
