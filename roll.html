@@ -72,6 +72,16 @@ function lire(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d;}c
 function ecrire(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
 /* ---------- Archive des alertes chauffeur (table rolls_alertes) : chaque réponse est gardée pour le bureau ---------- */
 function jourIso(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+/* ——— Contrôle du chargement : distinguer le scan physique du numéro recopié à l'écran ———
+   Quand le chauffeur OUVRE une fiche client, l'appli lui MONTRE les numéros (« Reste à charger : R-xxx ») :
+   on les mémorise comme « vus à l'écran ». S'il TAPE ensuite ce numéro au clavier, c'est qu'il l'a recopié
+   de l'écran, pas lu sur le chariot → chargement NON contrôlé. Caméra, ou numéro tapé jamais vu à l'écran
+   (lu sur le chariot physique) → contrôlé. Remis à zéro à chaque fin de chargement. */
+function ctrlVusAdd(nums){if(!nums||!nums.length)return;var o=lire('roll_vus',null);if(!o||o.j!==jourIso())o={j:jourIso(),n:[]};nums.forEach(function(x){if(o.n.indexOf(x)<0)o.n.push(x);});ecrire('roll_vus',o);}
+function ctrlVu(n){var o=lire('roll_vus',null);return !!(o&&o.j===jourIso()&&o.n.indexOf(n)>=0);}
+function ctrlNonAdd(n){var o=lire('roll_nonctrl',null);if(!o||o.j!==jourIso())o={j:jourIso(),n:[]};if(o.n.indexOf(n)<0)o.n.push(n);ecrire('roll_nonctrl',o);}
+function ctrlNonListe(){var o=lire('roll_nonctrl',null);return (o&&o.j===jourIso())?o.n.slice():[];}
+function ctrlRaz(){try{localStorage.removeItem('roll_vus');localStorage.removeItem('roll_nonctrl');}catch(e){}}
 function cleRep(c,q){return nrm(c)+'|'+(q||[]).slice().sort().join(',');}
 function dejaRepondu(c,q){return !!lire('roll_rep_'+jourIso(),{})[cleRep(c,q)];}
 /* Chargement obligatoire : après avoir vidé son camion (ou ouvert l'écran Chargement), le chauffeur est À LA BDL.
@@ -855,6 +865,7 @@ async function ecranChargement(msg,d){
     ecrire('roll_quai_'+MOI.id,{restes:_restes,camion:(d.camion||[]).length,maj:Date.now()});}catch(e){}
   var h=msg?'<div class="carte ok">'+msg+'</div>':'';
   if(CHG&&g[CHG]&&!g[CHG].vide){var x=g[CHG],tot=x.ch.length+x.q.length,fini=!x.q.length;
+    if(x.q&&x.q.length&&aRole('chauffeur')&&!aRole('bureau'))ctrlVusAdd(x.q);   // numéros montrés à l'écran → mémorisés « vus »
     h+='<div class="carte"><div class="s">🚚 Chargement pour</div><div class="num" style="font-size:28px">'+esc(CHG)+'</div>'+
       '<div style="font-size:24px;font-weight:800;margin-top:8px;color:'+(fini?'var(--vert)':'var(--orange)')+'">'+x.ch.length+' / '+tot+(fini?' — CHARGEMENT COMPLET ✓':' chargés')+'</div>'+
       (function(){var ea=etatAtelier(CHG);return ea==='fini'?'<div style="margin-top:10px;padding:8px;border-radius:10px;background:#FBEAF2;color:#B23A77;font-weight:700;font-size:17px">🌸 Atelier terminé — plus rien ne viendra, vous pouvez partir</div>':ea==='encours'?'<div style="margin-top:10px;padding:8px;border-radius:10px;background:#FFF3E0;color:#C2570B;font-weight:700;font-size:17px">⏳ Atelier en cours — du linge peut encore arriver</div>':'';})()+
@@ -900,6 +911,12 @@ async function ecranChargement(msg,d){
       if(!confirm('⚠ Vous n\'avez scanné AUCUN chariot vous-même aujourd\'hui.\n\n'+d.camion.length+' chariot'+(d.camion.length>1?'s sont':' est')+' dans votre camion (pré-chargé'+(d.camion.length>1?'s':'')+' par le bureau).\n\nAvez-vous vraiment vérifié votre camion ?\n\nOK = je confirme et je pars\nAnnuler = je retourne vérifier / scanner'))return;
       try{sb.rpc('roll_alerte',{p_personne:String(MOI.id),p_code:MOI.code,p_moment:'fin_sans_scan',p_client:null,p_charges:d.camion.length,p_restes:[],p_reponse:'⚠ chargement validé SANS aucun scan du chauffeur — '+d.camion.length+' chariot'+(d.camion.length>1?'s':'')+' dans le camion, tous pré-chargés par le bureau',p_detail:null}).then(function(){},function(){});}catch(e){}
     }
+    // ⚠ Contrôle du chargement : chariots validés en recopiant le numéro de l'écran (sans scan physique)
+    var _nc=(aRole('chauffeur')&&!aRole('bureau'))?ctrlNonListe():[];
+    if(_nc.length){
+      alert('⚠ CONTRÔLE DU CHARGEMENT NON EFFECTUÉ\n\n'+_nc.length+' chariot'+(_nc.length>1?'s ont':' a')+' été validé'+(_nc.length>1?'s':'')+' en recopiant le numéro affiché à l\'écran, sans scanner le chariot :\n'+_nc.join(', ')+'\n\n➡ Chargement NON GARANTI. Le bureau est averti.');
+      try{sb.rpc('roll_alerte',{p_personne:String(MOI.id),p_code:MOI.code,p_moment:'charge_non_controle',p_client:null,p_charges:(d.camion?d.camion.length:0),p_restes:_nc,p_reponse:'⚠ chargement NON GARANTI : '+_nc.length+' chariot'+(_nc.length>1?'s':'')+' validé'+(_nc.length>1?'s':'')+' sans scan physique (numéro recopié à l\'écran) — '+_nc.join(', '),p_detail:null}).then(function(){},function(){});}catch(e){}
+    }
     // Mes clients pas (entièrement) chargés : on demande si c'est normal, sinon on prévient l'atelier
     var pb=cl.filter(function(c){return (estFav(c)&&(g[c].vide||g[c].q.length))||(g[c].ch.length&&g[c].q.length);});
     var autres=cl.filter(function(c){return !estFav(c)&&!g[c].ch.length&&g[c].q.length;});
@@ -914,7 +931,8 @@ async function ecranChargement(msg,d){
       fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'finChargement',chauffeur:MOI.nom,camion:d.camion.length,restes:restes})}).catch(function(){});   // 📧 notif à Benoît à CHAQUE fin de chargement (complet ou non)
       $('main').innerHTML='<div class="carte ok">🏁 Chargement terminé<div style="font-size:18px;margin-top:6px">🚚 '+d.camion.length+' chariot'+(d.camion.length>1?'s':'')+' dans le camion</div></div>'+
         (nonOk.length?'<div class="carte alerte">📨 Atelier prévenu pour : '+nonOk.map(esc).join(', ')+'</div>':'')+
-        (autres.length?'<div class="carte s">Prêts pour d\'autres chauffeurs : '+autres.map(function(c){return esc(c)+' ('+g[c].q.length+')';}).join(' · ')+'</div>':'');}
+        (autres.length?'<div class="carte s">Prêts pour d\'autres chauffeurs : '+autres.map(function(c){return esc(c)+' ('+g[c].q.length+')';}).join(' · ')+'</div>':'');
+      ctrlRaz();}
     function prevenir(c){var x=g[c],t='🚚 '+MOI.nom+' part sans '+(x.vide?'aucun chariot':'tous les chariots')+' pour « '+c+' »'+(x.q.length?' — restent à quai : '+x.q.join(', '):' — rien de prêt')+'. Est-ce normal ?';
       fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'messageEnvoyer',de:'🚚 '+MOI.nom,client:c,journee:new Date().toISOString().slice(0,10),texte:t})}).catch(function(){});}
     // UN seul écran : tous les clients pas complets d'un coup, « normal » par défaut ; on touche une ligne si ce n'est PAS normal
@@ -1143,7 +1161,7 @@ async function chargerListe(l,prog,mode){var ok=0,ko=[],etape=mode==='vide'?'vid
   for(var i=0;i<l.length;i++){prog(i+1,l.length);
     if(etape==='charge'&&l[i].c){ if(!(await verifMauvaisJour(l[i].c)))continue; }   // bon pour un autre jour et le chauffeur refuse : on ne charge pas ce chariot
     try{var r=await sb.rpc('roll_scan',{p_numero:l[i].n,p_personne:MOI.id,p_code:MOI.code,p_etape:etape,p_client:etape==='repris'?(l[i].c||null):null,p_note:l[i].note||null});if(r.error)throw r.error;
-      if(!r.data.ok){if(/code/i.test(r.data.error)){fermerScanner();alert('Code incorrect. Retapez votre code.');MOI=null;try{localStorage.removeItem('roll_moi');}catch(e){}return choisirMoi();}throw new Error(r.data.error);}ok++;if(etape==='vide'&&l[i].hs){try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'chariotEnPanneVide',numero:l[i].n,motif:l[i].hsMotif||'',client:l[i].c||'',par:(MOI&&MOI.nom)||'?',quand:new Date().toISOString()})}).catch(function(){});}catch(e2){}}if(etape==='vide'&&l[i].c)laveScanAtelier(l[i].c,l[i].n);}catch(e){if(estReseau(e)&&mettreEnAttente(l[i].n,etape,l[i].c||null))ok++;else ko.push(l[i].n);}}
+      if(!r.data.ok){if(/code/i.test(r.data.error)){fermerScanner();alert('Code incorrect. Retapez votre code.');MOI=null;try{localStorage.removeItem('roll_moi');}catch(e){}return choisirMoi();}throw new Error(r.data.error);}ok++;if(etape==='charge'&&l[i].tape&&l[i].vu)ctrlNonAdd(l[i].n);if(etape==='vide'&&l[i].hs){try{fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'chariotEnPanneVide',numero:l[i].n,motif:l[i].hsMotif||'',client:l[i].c||'',par:(MOI&&MOI.nom)||'?',quand:new Date().toISOString()})}).catch(function(){});}catch(e2){}}if(etape==='vide'&&l[i].c)laveScanAtelier(l[i].c,l[i].n);}catch(e){if(estReseau(e)&&mettreEnAttente(l[i].n,etape,l[i].c||null))ok++;else ko.push(l[i].n);}}
   fermerScanner();fermerNumero();if(ko.length)alert('⚠ Pas enregistrés (réseau ?) : '+ko.join(', ')+'\n\nScannez-les à nouveau.');
   if(etape==='vide'){$('main').innerHTML='<div class="carte ok">✓ '+ok+' chariot'+(ok>1?'s':'')+' vidé'+(ok>1?'s':'')+' au tunnel : ils sont libres</div><button class="gros v" onclick="viderRafale()">🌀 Vider d\'autres chariots en rafale</button><button class="gros" style="background:#fff;color:#1f2a35;border:2px solid #1f2a35" onclick="viderParNumeros()">⌨ Vider d\'autres chariots par numéros</button>';return;}
   if(etape==='repris'){var cl=(l[0]&&l[0].c)||'';return chargerArret('✓ '+ok+' chariot'+(ok>1?'s':'')+' repris'+(cl?' chez '+esc(cl):'')+' (sale)');}
@@ -1176,7 +1194,7 @@ async function validerNumero(){if(!NUMS)return;var n='R-'+NUMS.padStart(3,'0');
   NUMS='';majNum();
   if(NUML.some(function(x){return x.n===n;}))return majNumListe('✓ '+n+' déjà dans la liste','#555e68');
   majNumListe('⏳ '+n+'…','#1f2a35');
-  try{var v=NUM_MODE==='vide'?await verifierPourVider(n):await verifierPourCharger(n);if(v.hs){bip(false);if(confirm("🔧 "+n+" est en maintenance — range-le devant l'atelier de Benoît, puis touche OK.")){try{await validerRangeMaintenance(n);majNumListe('✅ '+esc(n)+' rangé (noté, Benoît prévenu)','#2e7d32');}catch(e){majNumListe('⚠ '+esc(e.message||e),'#b3261e');}}else{majNumListe('🔧 '+esc(n)+' en maintenance : à ranger','#b3261e');}}else if(v.ok){NUML.push({n:n,c:v.c,note:v.note||null});bip(true);majNumListe('✓ '+n+' ajouté'+(v.c?' ('+esc(v.c)+')':''),'#2e7d32');}else{if(!v.deja)bip(false);majNumListe(v.msg,v.coul);}}
+  try{var v=NUM_MODE==='vide'?await verifierPourVider(n):await verifierPourCharger(n);if(v.hs){bip(false);if(confirm("🔧 "+n+" est en maintenance — range-le devant l'atelier de Benoît, puis touche OK.")){try{await validerRangeMaintenance(n);majNumListe('✅ '+esc(n)+' rangé (noté, Benoît prévenu)','#2e7d32');}catch(e){majNumListe('⚠ '+esc(e.message||e),'#b3261e');}}else{majNumListe('🔧 '+esc(n)+' en maintenance : à ranger','#b3261e');}}else if(v.ok){NUML.push({n:n,c:v.c,note:v.note||null,tape:true,vu:ctrlVu(n)});bip(true);majNumListe('✓ '+n+' ajouté'+(v.c?' ('+esc(v.c)+')':''),'#2e7d32');}else{if(!v.deja)bip(false);majNumListe(v.msg,v.coul);}}
   catch(e){bip(false);majNumListe('⚠ '+n+' : '+esc(e.message||e),'#b3261e');}}
 function chargerNumeros(){if(!NUML||!NUML.length)return;var l=NUML.slice(),m=NUM_MODE;$('numCh').disabled=true;chargerListe(l,function(i,n){$('numCh').textContent='Envoi… '+i+' / '+n;},m);}
 /* ---------- « Je suis chez… » : le chauffeur choisit le client (QR absent ou abîmé) ---------- */
