@@ -1712,9 +1712,16 @@ function demanderChariot(client, lignes, opts) {
     // Chariot déjà CHARGÉ dans un camion : l'atelier y AJOUTE du linge sans le sortir du camion (le chauffeur n'a rien à refaire)
     if (info && info.ok && info.etat === 'chauffeur') {
       const qui = info.personne ? ' de ' + info.personne : '';
-      if (!info.client || sansAccent(info.client) !== sansAccent(client)) { msg.style.color = '#c62828'; msg.textContent = '⛔ ' + numero + ' est dans le camion' + qui + ' pour « ' + (info.client || '?') + ' ». Prenez un autre chariot.'; return; }
+      if (!info.client || sansAccent(info.client) !== sansAccent(client)) {
+        // Marqué dans le camion pour un AUTRE client, mais l'atelier l'a en main → anomalie : on le sort et on le remet à neuf (après confirmation)
+        if (!confirm('⚠ ' + numero + ' est enregistré dans le camion' + qui + ' pour « ' + (info.client || '?') + ' ».\n\nEs-tu sûr(e) que c\'est bien ' + numero + ' ?\n\nSi oui, il sera SORTI entièrement du camion et remis à neuf pour « ' + client + ' ».')) { msg.style.color = '#c62828'; msg.textContent = 'Prenez un autre chariot que ' + numero + '.'; return; }
+        f.style.display = 'none';
+        rollEnvoyer({ numero, client, contenu: contenuCur, avant: 'sorti du camion' + qui + ' : l\'atelier l\'avait en main (était noté pour ' + (info.client || '?') + ')' });
+        suivant(numero); return;
+      }
+      // Même client : on ajoute du linge oublié, le chariot reste dans le camion
       const deja = noteDeRoll(info), total = fusionContenu(deja, contenuCur || '');
-      if (!confirm('🚚 ' + numero + ' est déjà dans le camion' + qui + '.\n\nVous avez mis ce linge dedans ?\n\n' + numero + ' contiendra :\n' + (total || '—') + '\n\nAvant : ' + (deja || '—'))) { msg.style.color = '#c62828'; msg.textContent = 'Prenez un autre chariot que ' + numero + '.'; return; }
+      if (!confirm('🚚 ' + numero + ' est déjà dans le camion' + qui + '.\n\nVous ajoutez du linge oublié dedans ?\n\n' + numero + ' contiendra :\n' + (total || '—') + '\n\nAvant : ' + (deja || '—'))) { msg.style.color = '#c62828'; msg.textContent = 'Prenez un autre chariot que ' + numero + '.'; return; }
       msg.style.color = '#555'; msg.textContent = 'Ajout dans ' + numero + '…';
       try {
         let id = await rollIdentite(numero), r = id ? await rollRpc('roll_contenu', { p_numero: numero, p_personne: id.id, p_code: id.code, p_note: total }) : null;
@@ -1724,7 +1731,11 @@ function demanderChariot(client, lignes, opts) {
       toast('🚚 ' + numero + ' : linge ajouté (reste dans le camion' + qui + ')');
       f.style.display = 'none'; suivant(numero); return;
     }
-    if (avant) { f.style.display = 'none'; rollEnvoyer({ numero, client, contenu: contenuCur, avant }); suivant(numero); return; }
+    if (avant) {   // chez un client / sale / en retour : pas revenu proprement dans le système, mais l'atelier l'a en main
+      const etatTxt = info.etat === 'client' ? 'encore enregistré chez « ' + (info.client || '?') + ' » (livré, pas revenu dans le système)' : info.etat === 'sale' ? 'noté SALE (pas vidé au tunnel)' : 'noté EN RETOUR (pas déchargé ni vidé)';
+      if (!confirm('⚠ ' + numero + ' est ' + etatTxt + '.\n\nEs-tu sûr(e) que c\'est bien ' + numero + ' ?\n\nSi oui, il sera SORTI entièrement et remis à neuf pour « ' + client + ' ».')) { msg.style.color = '#c62828'; msg.textContent = 'Prenez un autre chariot que ' + numero + '.'; return; }
+      f.style.display = 'none'; rollEnvoyer({ numero, client, contenu: contenuCur, avant }); suivant(numero); return;
+    }
     if (info && info.ok && info.etat === 'pret' && info.client) {
       const qui = (info.personne || 'quelqu\'un') + ' à ' + new Date(info.maj_le).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
       const meme = sansAccent(info.client) === sansAccent(client);
