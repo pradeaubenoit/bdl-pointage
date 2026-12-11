@@ -82,6 +82,13 @@ function ctrlVu(n){var o=lire('roll_vus',null);return !!(o&&o.j===jourIso()&&o.n
 function ctrlNonAdd(n){var o=lire('roll_nonctrl',null);if(!o||o.j!==jourIso())o={j:jourIso(),n:[]};if(o.n.indexOf(n)<0)o.n.push(n);ecrire('roll_nonctrl',o);}
 function ctrlNonListe(){var o=lire('roll_nonctrl',null);return (o&&o.j===jourIso())?o.n.slice():[];}
 function ctrlRaz(){try{localStorage.removeItem('roll_vus');localStorage.removeItem('roll_nonctrl');}catch(e){}}
+/* ——— Contrôle du déchargement/livraison : même principe. "Vu" = numéro révélé en ouvrant un client (favoris).
+   Si le chauffeur marque livré/repris en tapant un numéro VU (pas scanné à la caméra) → déchargement NON garanti + bureau averti.
+   Scanner, ou taper un numéro jamais vu à l'écran (lu sur le chariot) → OK. Par client, remis à zéro à « Terminer ce client ». */
+var OUVERT_CAM=null;   // dernier chariot ouvert PAR LA CAMÉRA {n,t} : preuve qu'il l'avait devant lui
+function dechNonAdd(n,client){var o=lire('roll_nonctrl_dech',null);if(!o||o.j!==jourIso())o={j:jourIso(),l:[]};if(!o.l.some(function(x){return x.n===n&&nrm(x.c)===nrm(client||'');}))o.l.push({n:n,c:client||''});ecrire('roll_nonctrl_dech',o);}
+function dechNonListe(client){var o=lire('roll_nonctrl_dech',null);if(!o||o.j!==jourIso())return [];return o.l.filter(function(x){return !client||nrm(x.c)===nrm(client);}).map(function(x){return x.n;});}
+function dechNonRaz(client){var o=lire('roll_nonctrl_dech',null);if(!o||o.j!==jourIso())return;o.l=client?o.l.filter(function(x){return nrm(x.c)!==nrm(client);}):[];ecrire('roll_nonctrl_dech',o);}
 function cleRep(c,q){return nrm(c)+'|'+(q||[]).slice().sort().join(',');}
 function dejaRepondu(c,q){return !!lire('roll_rep_'+jourIso(),{})[cleRep(c,q)];}
 /* Chargement obligatoire : après avoir vidé son camion (ou ouvert l'écran Chargement), le chauffeur est À LA BDL.
@@ -354,6 +361,12 @@ function afficherArret(msg){
     $('main').innerHTML='<div class="carte ok">✓ '+esc(A.client)+' terminé.<div class="s" style="margin-top:6px;color:var(--vert)">Au client suivant, scannez son QR code.</div></div>';
   }
   $('fArr').onclick=function(){
+    var _nc=dechNonListe(A.client);
+    if(_nc.length){
+      alert('⚠ DÉCHARGEMENT NON GARANTI chez '+A.client+'\n\n'+_nc.length+' chariot'+(_nc.length>1?'s ont':' a')+' été marqué'+(_nc.length>1?'s':'')+' livré/repris en recopiant le numéro à l\'écran, sans scanner le chariot :\n'+_nc.join(', ')+'\n\nLe bureau est averti.');
+      try{sb.rpc('roll_alerte',{p_personne:String(MOI.id),p_code:MOI.code,p_moment:'decharge_non_controle',p_client:A.client,p_charges:null,p_restes:_nc,p_reponse:'⚠ déchargement NON GARANTI chez '+A.client+' : '+_nc.length+' chariot'+(_nc.length>1?'s':'')+' livré/repris sans scan (numéro recopié à l\'écran) — '+_nc.join(', '),p_detail:null}).then(function(){},function(){});}catch(e){}
+      dechNonRaz(A.client);
+    }
     if(cam.length)return departIncomplet(A.client,cam,terminerClient);   // chariot(s) non scanné(s) : question au chauffeur + e-mail à Benoît
     terminerClient();
   };
@@ -757,6 +770,11 @@ async function afficherResteSale(client){
 }
 async function scan(etape,client,note){
   if(!dejaFait(etape,client))return;
+  // ⚠ Contrôle du déchargement : livré/repris en tapant un numéro VU dans les favoris (pas scanné caméra) → non garanti
+  if((etape==='livre'||etape==='repris')&&aRole('chauffeur')&&!aRole('bureau')&&INFO&&INFO.numero){
+    var _parCam=OUVERT_CAM&&OUVERT_CAM.n===INFO.numero&&(Date.now()-OUVERT_CAM.t<10*60e3);
+    if(!_parCam&&ctrlVu(INFO.numero))dechNonAdd(INFO.numero,(client||(ARRET&&ARRET.client)||null));
+  }
   if(etape==='charge'&&INFO){ if(!verifPlusTard())return; }   // 📅 chariot rempli pour un autre jour : on prévient + e-mail
   if(etape==='charge'&&INFO&&INFO.client){ if(!(await verifMauvaisJour(INFO.client)))return; }   // bon enregistré pour un autre jour : on prévient + e-mail
   if(etape==='charge'&&INFO&&INFO.client&&aRole('chauffeur')&&!aRole('bureau')&&favs().length&&!estFav(INFO.client)){   // client hors favoris : étiquette en double / mauvais chariot ?
@@ -860,7 +878,7 @@ async function ecranChargement(msg,d){
     ecrire('roll_quai_'+MOI.id,{restes:_restes,camion:(d.camion||[]).length,maj:Date.now()});}catch(e){}
   var h=msg?'<div class="carte ok">'+msg+'</div>':'';
   if(CHG&&g[CHG]&&!g[CHG].vide){var x=g[CHG],tot=x.ch.length+x.q.length,fini=!x.q.length;
-    if(x.q&&x.q.length&&aRole('chauffeur')&&!aRole('bureau'))ctrlVusAdd(x.q);   // numéros montrés à l'écran → mémorisés « vus »
+    if(aRole('chauffeur')&&!aRole('bureau')){if(x.q&&x.q.length)ctrlVusAdd(x.q);if(x.ch&&x.ch.length)ctrlVusAdd(x.ch);}   // numéros montrés à l'écran (à charger ET déjà dans le camion) → mémorisés « vus »
     h+='<div class="carte"><div class="s">🚚 Chargement pour</div><div class="num" style="font-size:28px">'+esc(CHG)+'</div>'+
       '<div style="font-size:24px;font-weight:800;margin-top:8px;color:'+(fini?'var(--vert)':'var(--orange)')+'">'+x.ch.length+' / '+tot+(fini?' — CHARGEMENT COMPLET ✓':' chargés')+'</div>'+
       (function(){var ea=etatAtelier(CHG);return ea==='fini'?'<div style="margin-top:10px;padding:8px;border-radius:10px;background:#FBEAF2;color:#B23A77;font-weight:700;font-size:17px">🌸 Atelier terminé — plus rien ne viendra, vous pouvez partir</div>':ea==='encours'?'<div style="margin-top:10px;padding:8px;border-radius:10px;background:#FFF3E0;color:#C2570B;font-weight:700;font-size:17px">⏳ Atelier en cours — du linge peut encore arriver</div>':'';})()+
@@ -1034,7 +1052,7 @@ async function ouvrirScanner(rafale){
       x.save();if(rot){x.translate(c.width,0);x.rotate(Math.PI/2);}
       x.drawImage(v,sx,sy,cw,ch,0,0,Math.round(cw*k),Math.round(ch*k));x.restore();
       try{var src=new ZXing.HTMLCanvasElementLuminanceSource(c),bm=new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(src));
-        var r=ZX.decodeWithState(bm);if(r&&r.getText()){var t=r.getText();if(RAF){rafaleCode(t);return;}if(navigator.vibrate)navigator.vibrate(80);fermerScanner().then(function(){traiterCode(t);});}
+        var r=ZX.decodeWithState(bm);if(r&&r.getText()){var t=r.getText();if(RAF){rafaleCode(t);return;}if(navigator.vibrate)navigator.vibrate(80);try{var _mr=t.match(/[?&]r=([^&#]+)/),_nu=t.match(/^R-?(\d{1,4})$/i),_n=_mr?decodeURIComponent(_mr[1]).trim().toUpperCase():(_nu?'R-'+_nu[1].padStart(3,'0'):'');if(_n)OUVERT_CAM={n:_n,t:Date.now()};}catch(e){}fermerScanner().then(function(){traiterCode(t);});}
       }catch(e){}
     },120);
   }catch(e){fermerScanner();alert('Caméra impossible : '+(e.message||e)+'\n\nAutorisez la caméra pour ce site dans Safari (aA → Réglages du site web).');}
