@@ -2112,11 +2112,21 @@ async function corrigerQuantites(c, x, camion) {
   if (!f) { f = document.createElement('div'); f.id = 'fondRoll'; f.style.cssText = 'position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px'; document.body.appendChild(f); }
   const lignes = [];
   String(x.note || '').split(',').forEach(m => { const y = m.trim().match(/^(.*\S)\s+(\d+(?:[.,]\d+)?)$/); if (y) lignes.push({ a: y[1], q: y[2].replace(',', '.') }); });
+  // Filet : si le Roll ne donne aucune quantité, on pré-remplit depuis la SAISIE (facturation) de ce chariot — plus jamais « numéro + 0 »
+  let deSaisie = false;
+  if (!lignes.length) {
+    (c.articles || []).forEach(a => {
+      const q = entreesJour(c.client, a, null).reduce((t, e) => t + (String(e.chariot || '') === String(x.numero) ? (Number(e.q) || 0) : 0), 0);
+      if (q > 0) lignes.push({ a: a, q: String(q) });
+    });
+    deSaisie = lignes.length > 0;
+  }
   (c.articles || []).forEach(a => { if (!lignes.some(l => sansAccent(l.a) === sansAccent(a))) lignes.push({ a: a, q: '' }); });   // articles du client absents du chariot
   const champ = 'width:110px;font-size:24px;font-weight:700;text-align:center;padding:8px;border:2px solid #ccd;border-radius:10px';
   f.innerHTML = '<div style="background:#fff;border-radius:18px;padding:18px 20px;width:100%;max-width:520px;max-height:90vh;overflow:auto">' +
     '<div style="font-size:22px;font-weight:800">✎ ' + rollEsc(x.numero) + ' — ' + rollEsc(c.client) + '</div>' +
     '<div style="color:#555;margin:4px 0 10px">Corrigez la quantité <b>réelle</b> de chaque article dans ce chariot. La <b>facture de ce chariot</b> suit automatiquement.</div>' +
+    (deSaisie ? '<div style="background:#fff7e6;border:1px solid #e0a94b;color:#8a5a00;border-radius:10px;padding:8px 10px;margin:0 0 10px;font-weight:600">ⓘ Quantités reprises de la saisie (le Roll était vide). Touchez « Enregistrer le contenu » pour corriger le Roll.</div>' : '') +
     lignes.map((l, i) => '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #eef0f2"><span style="font-size:18px;font-weight:600">' + rollEsc(l.a) +
       (Number(l.q) > 0 ? '<div style="font-size:14px;color:#2e7d32;font-weight:700">actuellement : ' + rollEsc(l.q) + '</div>' : '') + '</span>' +
       '<input data-q="' + i + '" type="number" inputmode="numeric" value="' + (Number(l.q) > 0 ? rollEsc(l.q) : '') + '" placeholder="0" style="' + champ + '"></div>').join('') +
@@ -2131,7 +2141,7 @@ async function corrigerQuantites(c, x, camion) {
       const nv = raw === '' ? av : (Number(raw.replace(',', '.')) || 0);   // vide = on ne touche pas
       return { a: l.a, av: av, nv: nv, add: nv - av };
     });
-    if (!ajouts.some(e => e.add)) { toast('Rien de changé.', true); return; }
+    if (!ajouts.some(e => e.add) && !deSaisie) { toast('Rien de changé.', true); return; }
     const total = avecTag(tagPour(x.note), ajouts.map(e => e.nv > 0 ? e.a + ' ' + e.nv : '').filter(Boolean).join(', '));
     const resume = ajouts.filter(e => e.add).map(e => e.a + ' : ' + e.av + ' → ' + e.nv).join(', ');
     if (!confirm(x.numero + ' (' + c.client + ') : ' + resume + '\n\nContiendra : ' + (total || '— vide —') + '\nAvant : ' + (x.note || '—'))) return;
