@@ -622,6 +622,8 @@ function basculerRetrait(k) {
 /* ---------- Détail et pointage ---------- */
 function ouvrir(c) {
   clientOuvert = c;
+  if (mode === 'mois') { ouvrirBonsMois(c); return; }
+  document.getElementById('pBouton').style.display = '';
   document.getElementById('pNom').textContent = c.client;
   const t = document.getElementById('pTable');
   t.innerHTML = '';
@@ -684,6 +686,70 @@ function ouvrir(c) {
 }
 
 function fermer() { document.getElementById('fond').style.display = 'none'; }
+
+/* ---------- Vue MOIS : liste des bons de l'atelier d'un client, ouvrables ---------- */
+function moisLisible(mv) {
+  if (!/^\d{4}-\d\d$/.test(mv || '')) return '';
+  return new Date(+mv.slice(0, 4), +mv.slice(5, 7) - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+}
+function ouvrirBonsMois(c) {
+  clientOuvert = c;
+  document.getElementById('pNom').textContent = c.client;
+  document.getElementById('pBouton').style.display = 'none';
+  document.getElementById('pEvoliz').style.display = 'none';
+  document.getElementById('pManuel').style.display = 'none';
+  const t = document.getElementById('pTable');
+  t.innerHTML = '';
+  const mv = (document.getElementById('periode') || {}).value || (tableau && tableau.periode) || '';
+  const jours = (c.jours || []).slice().sort((a, b) => a.date.localeCompare(b.date));
+  const trH = t.insertRow(); trH.className = 'total';
+  const tdH = trH.insertCell(); tdH.colSpan = 2;
+  tdH.textContent = jours.length + ' bon' + (jours.length > 1 ? 's' : '') + (moisLisible(mv) ? ' — ' + moisLisible(mv) : '');
+  if (!jours.length) {
+    const tr = t.insertRow(); const td = tr.insertCell(); td.colSpan = 2; td.className = 'vide-liste';
+    td.textContent = 'Aucun bon de l\'atelier ce mois-ci.';
+    document.getElementById('fond').style.display = 'flex'; return;
+  }
+  jours.forEach(j => {
+    const tr = t.insertRow(); tr.style.cursor = 'pointer';
+    const d = tr.insertCell();
+    d.innerHTML = j.date.slice(8, 10) + '/' + j.date.slice(5, 7) + ' &nbsp;<span style="color:' + (j.pointe ? 'var(--ok)' : '#b26a00') + '">' + (j.pointe ? '✓ pointé' : 'à pointer') + '</span>';
+    const q = tr.insertCell(); q.className = 'q'; q.textContent = (j.total || 0) + ' pce' + ((j.total || 0) > 1 ? 's' : '');
+    tr.title = 'Ouvrir le bon du ' + j.date.slice(8, 10) + '/' + j.date.slice(5, 7);
+    tr.onclick = () => ouvrirBonDetail(c, j.date);
+  });
+  document.getElementById('fond').style.display = 'flex';
+}
+async function ouvrirBonDetail(c, date) {
+  const t = document.getElementById('pTable');
+  document.getElementById('pNom').textContent = c.client + ' — ' + date.slice(8, 10) + '/' + date.slice(5, 7) + '/' + date.slice(0, 4);
+  const entete = () => {
+    t.innerHTML = '';
+    const tr = t.insertRow(); tr.style.cursor = 'pointer';
+    const td = tr.insertCell(); td.colSpan = 2; td.innerHTML = '<span style="color:#2563eb">← Retour aux bons</span>';
+    tr.onclick = () => ouvrirBonsMois(c);
+  };
+  entete();
+  const tr0 = t.insertRow(); const td0 = tr0.insertCell(); td0.colSpan = 2; td0.className = 'vide-liste'; td0.textContent = 'Chargement…';
+  let data; const cleCache = 'jour|' + date;
+  try {
+    if (cacheJours[cleCache]) data = cacheJours[cleCache];
+    else { const rep = await fetch(API_URL + '?action=tableau&mode=jour&periode=' + date); data = await rep.json(); if (!data.ok) throw new Error(data.error || 'Réponse invalide'); cacheJours[cleCache] = data; }
+  } catch (e) { entete(); const tr = t.insertRow(); const td = tr.insertCell(); td.colSpan = 2; td.className = 'vide-liste'; td.textContent = 'Erreur : ' + e.message; return; }
+  const q = sansAccent(c.client), cl = (data.clients || []);
+  const jc = cl.find(x => sansAccent(clientReel(x)) === q) || cl.find(x => sansAccent(x.client) === q) || cl.find(x => sansAccent(x.client).includes(q));
+  entete();
+  if (!jc || !(jc.articles || []).length) {
+    const tr = t.insertRow(); const td = tr.insertCell(); td.colSpan = 2; td.className = 'vide-liste'; td.textContent = 'Aucun détail trouvé pour ce bon.'; return;
+  }
+  jc.articles.forEach(a => {
+    const tr = t.insertRow(); tr.insertCell().textContent = a.article;
+    const qq = tr.insertCell(); qq.className = 'q'; qq.textContent = a.quantite;
+  });
+  const trT = t.insertRow(); trT.className = 'total';
+  trT.insertCell().textContent = 'Total pièces';
+  const qt = trT.insertCell(); qt.className = 'q'; qt.textContent = jc.total;
+}
 
 
 /* ---------- Fin de production lavage (envoyée par le Plan de travail) ---------- */
