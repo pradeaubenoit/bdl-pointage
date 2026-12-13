@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clé d'accès — BdL</title>
+<style>
+  :root { --vert:#2E7D4F; --rouge:#b3261e; --ink:#1F4A47; --orange:#C26A12; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color:#1a2b2a; background:#F3F0E8; margin:0; padding:24px; }
+  .carte { max-width:520px; margin:24px auto; background:#fff; border-radius:16px; padding:24px; box-shadow:0 6px 24px rgba(0,0,0,.08); }
+  h1 { color:var(--ink); font-size:20px; margin:0 0 4px; }
+  p.intro { color:#56646b; font-size:14px; margin:0 0 18px; line-height:1.5; }
+  #statut { font-size:15px; font-weight:600; padding:10px 12px; border-radius:10px; margin-bottom:16px; }
+  .ok-fond { background:#E6F2EA; color:var(--vert); }
+  .warn-fond { background:#FDF3E7; color:var(--orange); }
+  label.champ { display:block; font-size:13px; color:#56646b; margin-bottom:6px; }
+  input[type=text], input[type=password] { width:100%; padding:14px; font-size:16px; border:2px solid #d8d2c4; border-radius:10px; font-family:"Courier New",monospace; }
+  .voir { font-size:13px; color:#56646b; margin:8px 0 18px; display:flex; align-items:center; gap:6px; }
+  .btns { display:flex; gap:10px; flex-wrap:wrap; }
+  button { flex:1; min-width:120px; padding:14px; font-size:15px; font-weight:700; border:none; border-radius:10px; cursor:pointer; }
+  .b-ok { background:var(--vert); color:#fff; }
+  .b-sec { background:#fff; color:var(--ink); border:2px solid #d8d2c4; }
+  .b-eff { background:#fff; color:var(--rouge); border:2px solid #f0c9c4; }
+  #msg { margin-top:16px; font-size:15px; font-weight:600; min-height:22px; }
+  .aide { margin-top:20px; font-size:13px; color:#56646b; line-height:1.5; border-top:1px solid #eee; padding-top:14px; }
+  code { background:#F3F0E8; padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+  <div class="carte">
+    <h1>🔑 Clé d'accès — Pointage / Admin</h1>
+    <p class="intro">Colle ici ta clé secrète (la même que dans les Propriétés du script). Elle est enregistrée <b>uniquement sur cet appareil</b> et ne quitte pas ton navigateur. À faire une fois par appareil qui ouvre l'admin.</p>
+
+    <div id="statut"></div>
+
+    <label class="champ" for="cle">Ta clé</label>
+    <input id="cle" type="password" placeholder="Colle ta clé ici" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label class="voir"><input type="checkbox" id="voir"> Afficher la clé</label>
+
+    <div class="btns">
+      <button class="b-ok" id="save">💾 Enregistrer</button>
+      <button class="b-sec" id="verif">✓ Vérifier</button>
+      <button class="b-eff" id="effacer">Effacer</button>
+    </div>
+
+    <div id="msg"></div>
+
+    <div class="aide">
+      Une fois la clé enregistrée ici, tes applis admin (BdL Admin, Admin Pointage…) sur cet appareil marcheront sans rien redemander.<br>
+      « Vérifier » demande au serveur si la clé est la bonne, sans toucher à aucune donnée.
+    </div>
+  </div>
+
+<script>
+var API = 'https://script.google.com/macros/s/AKfycbz8oAMGTXFYdOThvCJscCHOCg9SwPYffgQmrNv1dNdWIwbNbRU3VjoQEcDMb5kLwzHXUw/exec';
+var $ = function(id){ return document.getElementById(id); };
+
+function majStatut(){
+  var k = localStorage.getItem('bdl_cle');
+  var s = $('statut');
+  if (k) { s.textContent = '✅ Une clé est déjà enregistrée sur cet appareil.'; s.className = 'ok-fond'; $('cle').value = k; }
+  else { s.textContent = '⚠️ Aucune clé enregistrée sur cet appareil.'; s.className = 'warn-fond'; }
+}
+function msg(t, err){ var m = $('msg'); m.textContent = t; m.style.color = err ? '#b3261e' : '#2E7D4F'; }
+
+$('voir').onchange = function(e){ $('cle').type = e.target.checked ? 'text' : 'password'; };
+
+$('save').onclick = function(){
+  var v = $('cle').value.trim();
+  if (!v) { msg('Colle d\'abord ta clé dans le champ.', true); return; }
+  localStorage.setItem('bdl_cle', v);
+  majStatut();
+  msg('Clé enregistrée sur cet appareil. ✅');
+};
+
+$('effacer').onclick = function(){
+  localStorage.removeItem('bdl_cle');
+  $('cle').value = '';
+  majStatut();
+  msg('Clé effacée de cet appareil.');
+};
+
+$('verif').onclick = async function(){
+  var v = $('cle').value.trim();
+  if (!v) { msg('Colle ta clé, puis Vérifier.', true); return; }
+  msg('Vérification en cours…');
+  try {
+    var r = await fetch(API + '?action=verifCleTest&cle=' + encodeURIComponent(v));
+    var t = await r.text();
+    if (/acces refuse|cle manquante/i.test(t)) msg('❌ Cette clé n\'est PAS la bonne — le serveur la refuse.', true);
+    else msg('✅ Clé valide — le serveur l\'accepte.');
+  } catch (e) { msg('Pas de réseau, réessaie dans un instant.', true); }
+};
+
+majStatut();
+</script>
+</body>
+</html>
