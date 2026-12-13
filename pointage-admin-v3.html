@@ -565,6 +565,9 @@ function saveConfig() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ apiUrl }));
 }
 loadConfig();
+// Cle d'acces partagee (jamais ecrite en dur : lue depuis l'URL ?cle=... puis gardee sur l'appareil)
+let CLE = new URLSearchParams(location.search).get('cle') || localStorage.getItem('bdl_cle') || '';
+if (CLE) localStorage.setItem('bdl_cle', CLE);
 
 // ============================================================
 // HELPERS
@@ -649,6 +652,7 @@ function apiCallBrut(params) {
       if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
     });
     url.searchParams.set('callback', cbName);
+    if (CLE) url.searchParams.set('cle', CLE);
 
     let cleanedUp = false;
     const timeout = setTimeout(() => {

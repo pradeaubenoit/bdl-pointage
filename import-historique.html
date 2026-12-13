@@ -1402,6 +1402,8 @@ function jsonpCall(action, params) {
         }
       });
     }
+    var CLE = new URLSearchParams(location.search).get('cle') || localStorage.getItem('bdl_cle') || '';
+    if (CLE) parts.push('cle=' + encodeURIComponent(CLE));
     const s = document.createElement('script');
     s.src = apiUrl + '?' + parts.join('&');
     s.onerror = () => {
