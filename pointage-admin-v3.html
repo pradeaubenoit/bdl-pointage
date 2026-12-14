@@ -567,6 +567,7 @@ function saveConfig() {
 loadConfig();
 // Cle d'acces partagee (jamais ecrite en dur : lue depuis l'URL ?cle=... puis gardee sur l'appareil)
 let CLE = new URLSearchParams(location.search).get('cle') || localStorage.getItem('bdl_cle') || '';
+if (!CLE) { var _k = prompt('Clé d\'accès BdL — colle-la (une fois par appareil) :'); if (_k) CLE = _k.trim(); }
 if (CLE) localStorage.setItem('bdl_cle', CLE);
 
 // ============================================================

@@ -1999,7 +1999,8 @@ const PARAMS_URL = new URLSearchParams(window.location.search);
 const API_URL = PARAMS_URL.get('api') || localStorage.getItem('bdl_api_url') || '';
 if (API_URL) localStorage.setItem('bdl_api_url', API_URL);
 // Cle d'acces partagee (jamais ecrite en dur : lue depuis l'URL ?cle=... puis gardee sur l'appareil)
-const CLE = PARAMS_URL.get('cle') || localStorage.getItem('bdl_cle') || '';
+let CLE = PARAMS_URL.get('cle') || localStorage.getItem('bdl_cle') || '';
+if (!CLE) { var _k = prompt('Clé d\'accès BdL — colle-la (une fois par appareil) :'); if (_k) CLE = _k.trim(); }
 if (CLE) localStorage.setItem('bdl_cle', CLE);
 
 // ============================================================
