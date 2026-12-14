@@ -476,6 +476,8 @@ function apiCall(params) {
       if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
     });
     url.searchParams.set('callback', cbName);
+    var CLE = new URLSearchParams(location.search).get('cle') || localStorage.getItem('bdl_cle') || '';
+    if (CLE) url.searchParams.set('cle', CLE);
 
     let cleanedUp = false;
     const timeout = setTimeout(() => {

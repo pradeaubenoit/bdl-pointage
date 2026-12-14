@@ -821,6 +821,9 @@ const EMP_ID = PARAMS.get('id') || localStorage.getItem('bdl_emp_id') || '';
 
 if (API_URL) localStorage.setItem('bdl_api_url', API_URL);
 if (EMP_ID) localStorage.setItem('bdl_emp_id', EMP_ID);
+// Cle d'acces partagee (jamais ecrite en dur : lue depuis l'URL ?cle=... puis gardee sur l'appareil)
+const CLE = PARAMS.get('cle') || localStorage.getItem('bdl_cle') || '';
+if (CLE) localStorage.setItem('bdl_cle', CLE);
 
 // État courant
 const state = {
@@ -866,6 +869,7 @@ function callApi(action, params) {
         }
       });
     }
+    if (CLE) queryParts.push('cle=' + encodeURIComponent(CLE));
     const s = document.createElement('script');
     s.async = true; // V2 - ne jamais bloquer l'affichage
     s.src = API_URL + '?' + queryParts.join('&');
