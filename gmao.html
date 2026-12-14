@@ -810,7 +810,7 @@ VUES.bon=async function(id,extra){
   $('bEdit').onclick=function(){editerBon(b);};
   document.querySelectorAll('[data-fiche]').forEach(function(x){x.onclick=function(){var c=cmds.find(function(z){return z.id===x.dataset.fiche;});if(c)ficheDepuisCommande(c,b,e);};});
   $('bSuite').onclick=function(){suiteADonner(b);};
-  $('bMail').onclick=function(){mailPrestataire(b,e);};
+  $('bMail').onclick=function(){mailPrestataire(b,e,msgs);};
   $('bRepM').onclick=function(){reponsePrestataire(b,e);};
   if($('bChMach'))$('bChMach').onclick=async function(){var x=await choisirEq();if(!x)return;if(e&&x.id===e.id)return;
     if(e&&!confirm('Déplacer ce bon de « '+e.nom+' » vers « '+x.nom+' » ?'))return;
@@ -852,7 +852,7 @@ VUES.bon=async function(id,extra){
 function prestaDefaut(b,e){var c=contratDe(e);if(c)return c.p;var n=norm(b.intervenant||'');return PART.find(function(x){return n&&norm(x.nom)===n;})||null;}
 function optsPresta(sel){return PART.slice().sort(function(a,c){return a.nom.localeCompare(c.nom,'fr');}).map(function(x){return '<option value="'+x.id+'"'+(sel&&sel.id===x.id?' selected':'')+'>'+esc(x.nom)+(x.email?'':' (pas d\'e-mail)')+'</option>';}).join('');}
 // v9.32 - Mail prêt à envoyer : défaut signalé, machine, n° de série, n° de contrat, référence du bon
-function texteMailPanne(b,e){
+function texteMailPanne(b,e,photos){
   var c=e?contratDe(e):null,m=e&&e.modele_id&&MODID[e.modele_id]?MODID[e.modele_id].nom:'';
   var machine=e?[e.nom,e.marque,m].filter(Boolean).filter(function(x,i,t){return t.indexOf(x)===i;}).join(' — '):'';
   var l=['Bonjour,','','Nous vous signalons une panne sur notre matériel :',''];
@@ -863,6 +863,7 @@ function texteMailPanne(b,e){
   l.push('• Défaut constaté : '+(b.titre||'')+(b.description&&b.description!==b.titre?' — '+b.description:''));
   if(b.cree_le)l.push('• Signalé le : '+fmtD(String(b.cree_le).slice(0,10)));
   l.push('• Machine à l\'arrêt : '+(b.machine_arretee?'oui':'non'));
+  if(photos&&photos.length){l.push('',(photos.length>1?'• Photos de la panne (cliquer pour les voir) :':'• Photo de la panne (cliquer pour la voir) :'));photos.forEach(function(u){l.push('  '+u);});}
   l.push('','Pourriez-vous nous indiquer vos disponibilités pour une intervention dans les meilleurs délais ?','Notre référence : '+numBT(b.numero)+'.','',
     'Je vous remercie par avance et vous prie d\'agréer, Madame, Monsieur, mes salutations distinguées.','',
     /benoit/.test(norm(NOM||''))?'Benoît Pradeau\nDirecteur technique — Blanchisserie du Limousin\nRoute de Saint-Denis, 23100 La Courtine\n06 43 59 20 03':(NOM||'')+'\nBlanchisserie du Limousin');
@@ -917,14 +918,15 @@ function ficheDepuisCommande(c,b,e){
     }catch(x){this.disabled=false;erreur(x);}
   };
 }
-function mailPrestataire(b,e){
+function mailPrestataire(b,e,msgs){
+  var photos=(msgs||[]).map(function(m){return m.photo;}).filter(function(u){return u&&!estVideoUrl(u);});
   var p=prestaDefaut(b,e),obj='['+numBT(b.numero)+'] '+(e?e.nom+(e.code?' ('+e.code+')':'')+' — ':'')+b.titre;
   ouvrir('<h3>✉ Écrire au prestataire — '+numBT(b.numero)+'</h3>'+
     '<label>Prestataire</label><select id="mlP"><option value="">—</option>'+optsPresta(p)+'</select>'+
     '<label>Adresse e-mail</label><input id="mlA" type="email" value="'+esc(p&&p.email||'')+'"><div class="etiq" id="mlAi"></div>'+
     '<label>ou messagerie SAV en ligne (lien du QR collé sur la machine)</label><input id="mlU" type="url" placeholder="https://…" value="'+esc(p&&p.site||'')+'">'+
     '<label>Objet</label><input id="mlO" value="'+esc(obj)+'">'+
-    '<label>Message</label><textarea id="mlT" style="min-height:300px">'+esc(texteMailPanne(b,e))+'</textarea>'+
+    '<label>Message</label><textarea id="mlT" style="min-height:300px">'+esc(texteMailPanne(b,e,photos))+'</textarea>'+
     '<div class="etiq">Le mail s\'ouvre dans votre messagerie (Mail, Outlook…) et part de votre adresse. Une copie est gardée dans les Échanges du bon.</div>'+
     '<div class="actions"><button class="btn" onclick="fermer()">Annuler</button><button class="btn" id="mlWeb">🌐 Copier le texte et ouvrir leur messagerie</button><button class="btn p" id="mlOk">✉ Ouvrir dans ma messagerie</button></div>');
   function maj(){var x=PART.find(function(y){return y.id===$('mlP').value;});if(x&&x.email)$('mlA').value=x.email;if(x&&x.site)$('mlU').value=x.site;
