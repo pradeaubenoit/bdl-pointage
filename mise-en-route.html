@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mise en route — BdL</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root { --ink:#1F4A47; --orange:#C26A12; --vert:#2E7D4F; --rouge:#b3261e; --cream:#F3F0E8; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,"Helvetica Neue",Arial,sans-serif; color:#1a2b2a; background:var(--cream); margin:0; padding:16px; }
+  .wrap { max-width:620px; margin:0 auto; }
+  header.top { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:6px; }
+  h1 { color:var(--ink); font-size:20px; margin:0; }
+  .qui { font-size:12px; color:#56646b; }
+  .compte { font-size:14px; color:var(--orange); font-weight:700; margin:4px 0 16px; }
+  .carte { background:#fff; border-radius:14px; padding:16px; box-shadow:0 3px 14px rgba(0,0,0,.06); margin-bottom:14px; }
+  .etape-num { display:inline-flex; width:30px; height:30px; border-radius:50%; background:var(--ink); color:#fff; align-items:center; justify-content:center; font-weight:700; margin-right:8px; }
+  .etape-titre { font-weight:700; font-size:16px; vertical-align:middle; }
+  .etape-instr { color:#56646b; font-size:14px; margin:8px 0; white-space:pre-wrap; }
+  .vign { width:100%; max-height:180px; object-fit:cover; border-radius:10px; margin:8px 0; background:#eee; }
+  .cps { margin:8px 0; padding-left:0; list-style:none; }
+  .cps li { font-size:14px; padding:3px 0; } .cps li::before { content:"☐ "; color:var(--ink); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  button { padding:10px 14px; font-size:14px; font-weight:700; border:none; border-radius:9px; cursor:pointer; }
+  .b-ok { background:var(--vert); color:#fff; } .b-ink { background:var(--ink); color:#fff; }
+  .b-sec { background:#fff; color:var(--ink); border:2px solid #d8d2c4; } .b-rouge { background:#fff; color:var(--rouge); border:2px solid #f0c9c4; }
+  .b-add { background:var(--orange); color:#fff; width:100%; padding:16px; font-size:16px; border-radius:12px; }
+  label { display:block; font-size:13px; color:#56646b; margin:12px 0 5px; font-weight:600; }
+  input[type=text], textarea { width:100%; padding:12px; font-size:16px; border:2px solid #d8d2c4; border-radius:10px; font-family:inherit; }
+  textarea { min-height:70px; }
+  .cp-ligne { display:flex; gap:8px; margin-bottom:8px; }
+  .cp-ligne input { flex:1; }
+  .cp-del { background:#fff; color:var(--rouge); border:2px solid #f0c9c4; padding:0 12px; border-radius:9px; }
+  .msg { font-size:14px; font-weight:600; margin:10px 0; min-height:20px; }
+  .fond { position:fixed; inset:0; background:rgba(0,0,0,.5); display:none; align-items:center; justify-content:center; padding:16px; z-index:10; }
+  .modal { background:#fff; border-radius:14px; padding:20px; max-width:360px; text-align:center; }
+  .apercu-badge { background:var(--ink); color:#fff; text-align:center; padding:6px; border-radius:8px; font-size:13px; margin-bottom:12px; }
+  a.lien { color:var(--orange); }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><p>Chargement…</p></div>
+
+<div class="fond" id="fond"><div class="modal" id="modal"></div></div>
+
+<script>
+var SB_URL='https://wjaesphordfjzavnptpu.supabase.co', SB_KEY='sb_publishable_5mm_jnRkeRucn-VSNc6nhA_Htc6PBk8';
+var sb = supabase.createClient(SB_URL, SB_KEY);  // session persistée : réutilise la connexion bureau (Rolls)
+var $ = function(id){ return document.getElementById(id); };
+var app = $('app');
+var USER=null, ETAPES=[], EDIT_ID=null, EDIT_PHOTO='';
+var BASE = location.href.split('?')[0];
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+
+/* ---------- Librairie QR (chargée à la demande) ---------- */
+function chargerQR(){ return new Promise(function(ok,ko){ if(window.QRCode)return ok(); var s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'; s.onload=ok; s.onerror=ko; document.head.appendChild(s); }); }
+
+/* ---------- Routage : ?e=<id> = aperçu de l'étape ; sinon = création (bureau) ---------- */
+async function route(){
+  var p = new URLSearchParams(location.search);
+  if (p.get('e')) return apercuEtape(p.get('e'));
+  return authPuisBuilder();
+}
+
+/* ---------- Connexion bureau ---------- */
+async function authPuisBuilder(){
+  try { var u = await sb.auth.getUser(); USER = u && u.data ? u.data.user : null; } catch(e){ USER=null; }
+  if (!USER) return ecranConnexion();
+  return builder();
+}
+
+function ecranConnexion(){
+  app.innerHTML =
+    '<header class="top"><h1>🏭 Mise en route</h1></header>'+
+    '<div class="carte"><p>Réservé au <b>bureau</b>. Connecte-toi (même identifiant que Rolls/GMAO).</p>'+
+    '<label>Email</label><input type="text" id="c_email" autocapitalize="off" autocomplete="username">'+
+    '<label>Mot de passe</label><input type="text" id="c_pass" style="-webkit-text-security:disc" autocomplete="current-password">'+
+    '<div class="row"><button class="b-ok" id="c_go">Se connecter</button></div>'+
+    '<div class="msg" id="c_msg"></div></div>';
+  $('c_go').onclick = async function(){
+    var email=$('c_email').value.trim(), pass=$('c_pass').value;
+    if(!email||!pass){ $('c_msg').textContent='Email et mot de passe requis.'; return; }
+    $('c_msg').textContent='Connexion…';
+    var r = await sb.auth.signInWithPassword({ email:email, password:pass });
+    if(r.error){ $('c_msg').style.color='#b3261e'; $('c_msg').textContent='Échec : '+r.error.message; }
+    else { USER = r.data.user; builder(); }
+  };
+}
+
+/* ---------- Mode création ---------- */
+async function builder(){
+  app.innerHTML = '<p>Chargement des étapes…</p>';
+  var r = await sb.from('mise_etapes').select('*').order('ordre',{ascending:true});
+  if(r.error){ app.innerHTML='<div class="carte">Erreur : '+esc(r.error.message)+'</div>'; return; }
+  ETAPES = r.data || [];
+  var qui = USER && USER.email ? USER.email.split('@')[0] : 'bureau';
+  var h = '<header class="top"><h1>🏭 Mise en route — Création</h1><span class="qui">'+esc(qui)+'</span></header>'+
+          '<div class="compte">'+ETAPES.length+' étape'+(ETAPES.length>1?'s':'')+' dans la procédure</div>';
+  ETAPES.forEach(function(e,i){
+    h += '<div class="carte">'+
+      '<div><span class="etape-num">'+e.ordre+'</span><span class="etape-titre">'+esc(e.titre)+'</span></div>'+
+      (e.photo_url?'<img class="vign" src="'+esc(e.photo_url)+'">':'')+
+      (e.instruction?'<div class="etape-instr">'+esc(e.instruction)+'</div>':'')+
+      (Array.isArray(e.checkpoints)&&e.checkpoints.length?'<ul class="cps">'+e.checkpoints.map(function(c){return '<li>'+esc(c)+'</li>';}).join('')+'</ul>':'')+
+      '<div class="row">'+
+        '<button class="b-sec" onclick="deplacer(\''+e.id+'\',-1)">↑</button>'+
+        '<button class="b-sec" onclick="deplacer(\''+e.id+'\',1)">↓</button>'+
+        '<button class="b-ink" onclick="voirQR(\''+e.id+'\')">QR</button>'+
+        '<button class="b-sec" onclick="editer(\''+e.id+'\')">✏️ Modifier</button>'+
+        '<button class="b-rouge" onclick="supprimer(\''+e.id+'\')">🗑</button>'+
+      '</div></div>';
+  });
+  h += '<button class="b-add" onclick="formEtape()">➕ Ajouter une étape</button>';
+  app.innerHTML = h;
+}
+
+/* ---------- Formulaire ajout / modif ---------- */
+function formEtape(e){
+  EDIT_ID = e ? e.id : null;
+  EDIT_PHOTO = e ? (e.photo_url||'') : '';
+  var cps = e && Array.isArray(e.checkpoints) ? e.checkpoints : [];
+  var h = '<header class="top"><h1>'+(e?'Modifier':'Nouvelle')+' étape</h1></header><div class="carte">'+
+    '<label>Titre du geste *</label><input type="text" id="f_titre" value="'+esc(e?e.titre:'')+'" placeholder="Ex. Allumer la chaudière">'+
+    '<label>Explication</label><textarea id="f_instruction" placeholder="Ce qu\'il faut faire, précautions…">'+esc(e?e.instruction:'')+'</textarea>'+
+    '<label>Photo (prise sur place)</label><input type="file" id="f_photo" accept="image/*" capture="environment">'+
+    (EDIT_PHOTO?'<img class="vign" src="'+esc(EDIT_PHOTO)+'"><div class="qui">(laisse vide pour garder cette photo)</div>':'')+
+    '<label>Points à cocher « c\'est fait ✓ »</label><div id="cps"></div>'+
+    '<button class="b-sec" onclick="ajoutCP()">+ Ajouter un point</button>'+
+    '<div class="row" style="margin-top:16px"><button class="b-ok" id="f_save">💾 Enregistrer</button><button class="b-sec" onclick="builder()">Annuler</button></div>'+
+    '<div class="msg" id="f_msg"></div></div>';
+  app.innerHTML = h;
+  (cps.length?cps:['']).forEach(ajoutCP);
+  $('f_save').onclick = sauverEtape;
+}
+function editer(id){ var e=ETAPES.find(function(x){return x.id===id;}); if(e) formEtape(e); }
+function ajoutCP(val){
+  var d=document.createElement('div'); d.className='cp-ligne';
+  d.innerHTML='<input type="text" class="cp-input" placeholder="Ex. Voyant vert allumé" value="'+esc(typeof val==='string'?val:'')+'"><button class="cp-del" onclick="this.parentNode.remove()">✕</button>';
+  $('cps').appendChild(d);
+}
+
+/* ---------- Photo : redimension puis upload ---------- */
+function redimImage(file){
+  return new Promise(function(res){
+    var img=new Image(), url=URL.createObjectURL(file);
+    img.onload=function(){ var w=img.width,h=img.height,s=Math.min(1,1280/Math.max(w,h)); var cw=Math.round(w*s),ch=Math.round(h*s);
+      var c=document.createElement('canvas'); c.width=cw; c.height=ch; c.getContext('2d').drawImage(img,0,0,cw,ch);
+      c.toBlob(function(b){ URL.revokeObjectURL(url); res(b||file); },'image/jpeg',0.82); };
+    img.onerror=function(){ URL.revokeObjectURL(url); res(file); };
+    img.src=url;
+  });
+}
+async function uploadPhoto(file){
+  var blob = await redimImage(file);
+  var path = 'etape_'+Date.now()+'.jpg';
+  var up = await sb.storage.from('mise-photos').upload(path, blob, { contentType:'image/jpeg', upsert:true });
+  if(up.error) throw up.error;
+  return sb.storage.from('mise-photos').getPublicUrl(path).data.publicUrl;
+}
+
+async function sauverEtape(){
+  var titre=$('f_titre').value.trim();
+  if(!titre){ $('f_msg').textContent='Donne un titre à l\'étape.'; return; }
+  var instruction=$('f_instruction').value.trim();
+  var checkpoints=[].slice.call(document.querySelectorAll('.cp-input')).map(function(i){return i.value.trim();}).filter(Boolean);
+  $('f_save').disabled=true; $('f_msg').style.color='#56646b'; $('f_msg').textContent='Enregistrement…';
+  try{
+    var photo_url = EDIT_PHOTO || '';
+    var f=$('f_photo').files[0];
+    if(f){ $('f_msg').textContent='Envoi de la photo…'; photo_url = await uploadPhoto(f); }
+    var email = (USER&&USER.email)||'';
+    if(EDIT_ID){
+      var u=await sb.from('mise_etapes').update({titre:titre,instruction:instruction,photo_url:photo_url,checkpoints:checkpoints}).eq('id',EDIT_ID);
+      if(u.error) throw u.error;
+    } else {
+      var mx=await sb.from('mise_etapes').select('ordre').order('ordre',{ascending:false}).limit(1);
+      var ordre=(mx.data&&mx.data[0]?mx.data[0].ordre:0)+1;
+      var ins=await sb.from('mise_etapes').insert({ordre:ordre,titre:titre,instruction:instruction,photo_url:photo_url,checkpoints:checkpoints,cree_par:email});
+      if(ins.error) throw ins.error;
+    }
+    EDIT_ID=null; EDIT_PHOTO='';
+    await builder();
+  }catch(e){ $('f_save').disabled=false; $('f_msg').style.color='#b3261e'; $('f_msg').textContent='Erreur : '+(e.message||e); }
+}
+
+async function deplacer(id,dir){
+  var i=ETAPES.findIndex(function(x){return x.id===id;}); var j=i+dir;
+  if(j<0||j>=ETAPES.length) return;
+  var a=ETAPES[i], b=ETAPES[j];
+  await sb.from('mise_etapes').update({ordre:-1}).eq('id',a.id);           // évite un doublon d'ordre temporaire
+  await sb.from('mise_etapes').update({ordre:a.ordre}).eq('id',b.id);
+  await sb.from('mise_etapes').update({ordre:b.ordre}).eq('id',a.id);
+  await builder();
+}
+async function supprimer(id){
+  if(!confirm('Supprimer cette étape ?')) return;
+  var r=await sb.from('mise_etapes').delete().eq('id',id);
+  if(r.error){ alert('Erreur : '+r.error.message); return; }
+  await builder();
+}
+
+/* ---------- QR d'une étape ---------- */
+async function voirQR(id){
+  var url = BASE + '?e=' + id;
+  $('modal').innerHTML='<div class="qui">Chargement du QR…</div>';
+  $('fond').style.display='flex';
+  try{ await chargerQR(); }catch(e){ $('modal').innerHTML='<div>QR indisponible (réseau).</div><button class="b-sec" onclick="fermerModal()">Fermer</button>'; return; }
+  var e=ETAPES.find(function(x){return x.id===id;})||{};
+  $('modal').innerHTML='<div style="font-weight:700;margin-bottom:8px">Étape '+(e.ordre||'')+' — '+esc(e.titre||'')+'</div><div id="qrbox" style="display:flex;justify-content:center;margin:10px 0"></div>'+
+    '<div class="qui" style="word-break:break-all">'+esc(url)+'</div>'+
+    '<div class="row" style="justify-content:center;margin-top:12px"><button class="b-ink" onclick="imprimerQR(\''+esc(url)+'\',\''+esc((e.ordre||'')+' - '+(e.titre||''))+'\')">🖨 Imprimer</button><button class="b-sec" onclick="fermerModal()">Fermer</button></div>';
+  new QRCode($('qrbox'), { text:url, width:200, height:200, correctLevel:QRCode.CorrectLevel.H });
+}
+function fermerModal(){ $('fond').style.display='none'; $('modal').innerHTML=''; }
+function imprimerQR(url, titre){
+  var w=window.open('','_blank');
+  w.document.write('<html><head><title>QR</title><scr'+'ipt src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></scr'+'ipt></head>'+
+    '<body style="text-align:center;font-family:Arial;padding:30px"><h2>'+esc(titre)+'</h2><div id="q" style="display:inline-block"></div>'+
+    '<scr'+'ipt>new QRCode(document.getElementById("q"),{text:'+JSON.stringify(url)+',width:320,height:320,correctLevel:QRCode.CorrectLevel.H});setTimeout(function(){window.print();},500);</scr'+'ipt></body></html>');
+  w.document.close();
+}
+
+/* ---------- Aperçu d'une étape (quand on scanne son QR) ---------- */
+async function apercuEtape(id){
+  app.innerHTML='<p>Chargement…</p>';
+  var r=await sb.from('mise_etapes').select('*').eq('id',id).limit(1);
+  if(r.error||!r.data||!r.data[0]){ app.innerHTML='<div class="carte">Étape introuvable.</div>'; return; }
+  var e=r.data[0];
+  app.innerHTML='<div class="apercu-badge">Aperçu de l\'étape (le guidage complet arrive bientôt)</div>'+
+    '<div class="carte"><div><span class="etape-num">'+e.ordre+'</span><span class="etape-titre">'+esc(e.titre)+'</span></div>'+
+    (e.photo_url?'<img class="vign" src="'+esc(e.photo_url)+'">':'')+
+    (e.instruction?'<div class="etape-instr">'+esc(e.instruction)+'</div>':'')+
+    (Array.isArray(e.checkpoints)&&e.checkpoints.length?'<ul class="cps">'+e.checkpoints.map(function(c){return '<li>'+esc(c)+'</li>';}).join('')+'</ul>':'')+
+    '</div>';
+}
+
+route();
+</script>
+</body>
+</html>
