@@ -382,6 +382,14 @@ function demanderNumero(garde){
 }
 function choisirMoi(suite){
   var ps=(INFO&&INFO.personnes)||[];
+  if(!ps.length){ /* liste pas encore chargee (ex. arrivee par ?m=1) : on la charge d'abord */
+    $('main').innerHTML='<div class="carte">Chargement de la liste…</div>';
+    sb.rpc('roll_info',{p_numero:'R-001'}).then(function(r){
+      if(r.error||!r.data||!r.data.personnes){$('main').innerHTML='<div class="carte alerte">Pas de réseau : réessayez.</div><button class="gros g" onclick="location.reload()">Réessayer</button>';return;}
+      if(!INFO)INFO={};INFO.personnes=r.data.personnes;choisirMoi(suite);
+    },function(){$('main').innerHTML='<div class="carte alerte">Pas de réseau : réessayez.</div><button class="gros g" onclick="location.reload()">Réessayer</button>';});
+    return;
+  }
   $('main').innerHTML='<div class="carte"><b>Qui êtes-vous ?</b><div class="s">À faire une seule fois sur ce téléphone.</div><label style="display:block;margin-top:10px">Nom</label><select id="mP">'+ps.map(function(p){return '<option value="'+p.id+'">'+esc(p.nom)+' ('+esc(libRoles(p.role))+')</option>';}).join('')+'</select>'+
     '<label>Code à 4 chiffres</label><input id="mC" inputmode="numeric" maxlength="6" type="password"><button class="gros" id="mOk">Valider</button></div>';
   $('mOk').onclick=function(){var p=ps.find(function(x){return x.id===$('mP').value;}),c=$('mC').value.trim();if(!p||!c)return;MOI={id:p.id,nom:p.nom,role:p.role,code:c};ecrire('roll_moi',MOI);majMoi();if(suite)suite();else afficher();};
