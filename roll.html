@@ -1261,6 +1261,9 @@ function chargerNumeros(){if(!NUML||!NUML.length)return;var l=NUML.slice(),m=NUM
 /* ---------- « Je suis chez… » : le chauffeur choisit le client (QR absent ou abîmé) ---------- */
 async function jeSuisChez(suite){
   if(bloquerClient())return;
+  // Annuaire complet des clients : indispensable pour aller chez un client qui n'a PAS de linge au chargement du jour (ex. aller chercher du sale). On le (re)charge s'il manque.
+  if(!EXTRA.length){var z0=$('acts')||$('main');if(z0)z0.innerHTML='<div class="carte">Chargement de la liste des clients…</div>';
+    try{var rc=await sb.rpc('roll_clients');if(!rc.error&&Array.isArray(rc.data)&&rc.data.length){EXTRA=rc.data;ecrire('roll_clients_extra',EXTRA);}}catch(e){}}
   var cam=[];try{var r=await sb.rpc('roll_camion',{p_personne:MOI.id,p_code:MOI.code});if(!r.error&&r.data&&r.data.ok)cam=r.data.camion;}catch(e){}
   var g={};cam.forEach(function(x){if(x.client)g[x.client]=(g[x.client]||0)+1;});
   var dans=Object.keys(g).sort(function(a,b){return a.localeCompare(b,'fr');});
