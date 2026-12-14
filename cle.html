@@ -25,6 +25,9 @@
   #msg { margin-top:16px; font-size:15px; font-weight:600; min-height:22px; }
   .aide { margin-top:20px; font-size:13px; color:#56646b; line-height:1.5; border-top:1px solid #eee; padding-top:14px; }
   code { background:#F3F0E8; padding:1px 5px; border-radius:4px; }
+  .liens { margin-top:18px; display:none; }
+  .liens .tel { background:#FDF3E7; border-left:4px solid var(--orange); padding:10px 12px; border-radius:8px; font-size:13px; line-height:1.5; margin-bottom:12px; }
+  a.lien-app { display:block; padding:14px; margin:8px 0; background:var(--ink); color:#fff; text-decoration:none; border-radius:10px; font-weight:700; font-size:15px; text-align:center; }
 </style>
 </head>
 <body>
@@ -50,6 +53,12 @@
       Une fois la clé enregistrée ici, tes applis admin (BdL Admin, Admin Pointage…) sur cet appareil marcheront sans rien redemander.<br>
       « Vérifier » demande au serveur si la clé est la bonne, sans toucher à aucune donnée.
     </div>
+
+    <div class="liens" id="liens">
+      <div class="tel"><b>📱 Icône sur l'écran d'accueil (téléphone) :</b> ouvre le lien de l'appli ci-dessous, puis <b>Partager → « Sur l'écran d'accueil »</b>. Supprime ensuite l'ancienne icône. La nouvelle contient la clé.</div>
+      <a class="lien-app" id="lienProd" href="#">▶︎ Ouvrir BdL Production (avec la clé)</a>
+      <a class="lien-app" id="lienAdmin" href="#">▶︎ Ouvrir BdL Admin (avec la clé)</a>
+    </div>
   </div>
 
 <script>
@@ -64,6 +73,17 @@ function majStatut(){
 }
 function msg(t, err){ var m = $('msg'); m.textContent = t; m.style.color = err ? '#b3261e' : '#2E7D4F'; }
 
+function majLiens(){
+  var v = $('cle').value.trim();
+  var box = $('liens');
+  if (!v) { box.style.display = 'none'; return; }
+  var base = location.origin + location.pathname.replace(/[^/]*$/, '');
+  var q = '?api=' + encodeURIComponent(API) + '&cle=' + encodeURIComponent(v);
+  $('lienProd').href = base + 'bdl-production.html' + q;
+  $('lienAdmin').href = base + 'bdl-admin.html' + q;
+  box.style.display = 'block';
+}
+
 $('voir').onchange = function(e){ $('cle').type = e.target.checked ? 'text' : 'password'; };
 
 $('save').onclick = function(){
@@ -71,13 +91,17 @@ $('save').onclick = function(){
   if (!v) { msg('Colle d\'abord ta clé dans le champ.', true); return; }
   localStorage.setItem('bdl_cle', v);
   majStatut();
-  msg('Clé enregistrée sur cet appareil. ✅');
+  majLiens();
+  msg('Clé enregistrée. ✅ Pour une icône de téléphone, utilise les liens ci-dessous.');
 };
+
+$('cle').oninput = majLiens;
 
 $('effacer').onclick = function(){
   localStorage.removeItem('bdl_cle');
   $('cle').value = '';
   majStatut();
+  majLiens();
   msg('Clé effacée de cet appareil.');
 };
 
@@ -94,6 +118,7 @@ $('verif').onclick = async function(){
 };
 
 majStatut();
+majLiens();
 </script>
 </body>
 </html>
