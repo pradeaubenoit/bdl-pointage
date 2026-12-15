@@ -867,10 +867,12 @@ function choisirTournee(g,cl){
         return '<div data-c="'+esc(c)+'" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 4px;border-bottom:1px solid #eef0f2"><span style="flex:1;font-size:19px;font-weight:600">'+(sel[c]?'☑':'☐')+' '+esc(c)+'</span><b style="color:var(--orange)">'+g[c].q.length+'</b></div>';
       }).join('')+'</div>'+
       '<div class="carte" style="text-align:center;background:#1f2a35;color:#fff"><div style="font-size:16px">Total à charger</div><div style="font-size:36px;font-weight:900">'+n+' chariot'+(n>1?'s':'')+'</div></div>'+
-      '<button class="gros v" id="tGo"'+(n?'':' disabled')+'>✅ C\'est parti — charger '+n+' chariot'+(n>1?'s':'')+'</button>';
+      '<button class="gros v" id="tGo"'+(n?'':' disabled')+'>✅ C\'est parti — charger '+n+' chariot'+(n>1?'s':'')+'</button>'+
+      '<button class="gros g" id="tSkip" style="background:#fff;color:#1f2a35;border:2px solid #1f2a35;margin-top:6px">🚛 Je ne charge rien — partir chercher du sale</button>';
     $('main').innerHTML=h;
     $('tL').onclick=function(e){var t=e.target.closest('[data-c]');if(!t)return;var c=t.getAttribute('data-c');sel[c]=!sel[c];render();};
     $('tGo').onclick=function(){var chosen=chargeable.filter(function(c){return sel[c];});if(!chosen.length)return;selChgSet(chosen);ecranChargement();};
+    $('tSkip').onclick=function(){if(!confirm('Partir sans rien charger ?\n\n(Tu vas juste chercher du sale, aucun chariot propre à charger.)'))return;poserCharge(false);CHG=null;demanderNumero();};
   }
   render();
 }
