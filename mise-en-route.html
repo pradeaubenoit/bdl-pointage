@@ -57,10 +57,10 @@ function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){retur
 /* ---------- Librairie QR (chargée à la demande) ---------- */
 function chargerQR(){ return new Promise(function(ok,ko){ if(window.QRCode)return ok(); var s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'; s.onload=ok; s.onerror=ko; document.head.appendChild(s); }); }
 
-/* ---------- Routage : ?e=<id> = aperçu de l'étape ; sinon = création (bureau) ---------- */
+/* ---------- Routage : ?e=<id> = parcours de l'étape (scan terrain) ; sinon = création (bureau) ---------- */
 async function route(){
   var p = new URLSearchParams(location.search);
-  if (p.get('e')) return apercuEtape(p.get('e'));
+  if (p.get('e')) return parcoursEtape(p.get('e'));
   return authPuisBuilder();
 }
 
@@ -124,8 +124,11 @@ function formEtape(e){
   var h = '<header class="top"><h1>'+(e?'Modifier':'Nouvelle')+' étape</h1></header><div class="carte">'+
     '<label>Titre du geste *</label><input type="text" id="f_titre" value="'+esc(e?e.titre:'')+'" placeholder="Ex. Allumer la chaudière">'+
     '<label>Explication</label><textarea id="f_instruction" placeholder="Ce qu\'il faut faire, précautions…">'+esc(e?e.instruction:'')+'</textarea>'+
-    '<label>Photo (prise sur place)</label><input type="file" id="f_photo" accept="image/*" capture="environment">'+
-    (EDIT_PHOTO?'<img class="vign" src="'+esc(EDIT_PHOTO)+'"><div class="qui">(laisse vide pour garder cette photo)</div>':'')+
+    '<label>Photo (prise sur place)</label>'+
+    '<input type="file" id="f_photo" accept="image/*" capture="environment" style="display:none">'+
+    '<button type="button" class="b-ink" style="width:100%" onclick="document.getElementById(\'f_photo\').click()">📷 Prendre une photo</button>'+
+    '<img id="f_apercu" class="vign" style="margin-top:8px;'+(EDIT_PHOTO?'':'display:none')+'" src="'+esc(EDIT_PHOTO||'')+'">'+
+    (EDIT_PHOTO?'<div class="qui">Reprends une photo seulement si tu veux remplacer celle-ci.</div>':'')+
     '<label>Points à cocher « c\'est fait ✓ »</label><div id="cps"></div>'+
     '<button class="b-sec" onclick="ajoutCP()">+ Ajouter un point</button>'+
     '<div class="row" style="margin-top:16px"><button class="b-ok" id="f_save">💾 Enregistrer</button><button class="b-sec" onclick="builder()">Annuler</button></div>'+
@@ -133,6 +136,7 @@ function formEtape(e){
   app.innerHTML = h;
   (cps.length?cps:['']).forEach(ajoutCP);
   $('f_save').onclick = sauverEtape;
+  $('f_photo').onchange = function(){ var f=this.files[0]; if(!f) return; var im=$('f_apercu'); im.src=URL.createObjectURL(f); im.style.display='block'; };
 }
 function editer(id){ var e=ETAPES.find(function(x){return x.id===id;}); if(e) formEtape(e); }
 function ajoutCP(val){
@@ -222,18 +226,78 @@ function imprimerQR(url, titre){
   w.document.close();
 }
 
-/* ---------- Aperçu d'une étape (quand on scanne son QR) ---------- */
-async function apercuEtape(id){
+/* ---------- Parcours de mise en route (quand on scanne le QR d'une étape) ----------
+   Ordre strict + points à cocher. Progression gardée dans le téléphone (par jour).
+   Journal + alerte e-mail : ajoutés en 2e temps. */
+var ETAPES_CACHE=[];
+function jourIso(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+function progGet(){try{var o=JSON.parse(localStorage.getItem('mise_prog')||'null');return (o&&o.j===jourIso()&&Array.isArray(o.faites))?o.faites:[];}catch(e){return [];}}
+function progSet(f){try{localStorage.setItem('mise_prog',JSON.stringify({j:jourIso(),faites:f}));}catch(e){}}
+function progReset(){try{localStorage.removeItem('mise_prog');}catch(e){}}
+
+async function parcoursEtape(id){
   app.innerHTML='<p>Chargement…</p>';
-  var r=await sb.from('mise_etapes').select('*').eq('id',id).limit(1);
-  if(r.error||!r.data||!r.data[0]){ app.innerHTML='<div class="carte">Étape introuvable.</div>'; return; }
-  var e=r.data[0];
-  app.innerHTML='<div class="apercu-badge">Aperçu de l\'étape (le guidage complet arrive bientôt)</div>'+
-    '<div class="carte"><div><span class="etape-num">'+e.ordre+'</span><span class="etape-titre">'+esc(e.titre)+'</span></div>'+
-    (e.photo_url?'<img class="vign" src="'+esc(e.photo_url)+'">':'')+
-    (e.instruction?'<div class="etape-instr">'+esc(e.instruction)+'</div>':'')+
-    (Array.isArray(e.checkpoints)&&e.checkpoints.length?'<ul class="cps">'+e.checkpoints.map(function(c){return '<li>'+esc(c)+'</li>';}).join('')+'</ul>':'')+
+  var r=await sb.from('mise_etapes').select('*').order('ordre',{ascending:true});
+  if(r.error||!r.data){ app.innerHTML='<div class="carte">Pas de réseau : réessaie dans un instant.</div><div class="row"><button class="b-sec" onclick="parcoursEtape(\''+esc(id)+'\')">Réessayer</button></div>'; return; }
+  ETAPES_CACHE=r.data;
+  var e=ETAPES_CACHE.find(function(x){return x.id===id;});
+  if(!e){ app.innerHTML='<div class="carte">Étape introuvable (QR obsolète ?).</div>'; return; }
+  var faites=progGet().filter(function(fid){return ETAPES_CACHE.some(function(x){return x.id===fid;});});
+  var restantes=ETAPES_CACHE.filter(function(x){return faites.indexOf(x.id)<0;});
+  if(!restantes.length) return ecranTermine(ETAPES_CACHE.length);
+  var attendue=restantes[0];
+  if(faites.indexOf(id)>=0){
+    app.innerHTML='<header class="top"><h1>🏭 Mise en route</h1></header>'+
+      '<div class="carte"><div style="color:var(--vert);font-weight:700">✓ Étape '+e.ordre+' « '+esc(e.titre)+' » déjà validée.</div>'+
+      '<div class="etape-instr">Prochaine étape : <b>n°'+attendue.ordre+' — '+esc(attendue.titre)+'</b>. Scanne son QR code.</div>'+
+      '<div class="row"><button class="b-ink" onclick="afficherEtape(\''+attendue.id+'\')">Faire l\'étape n°'+attendue.ordre+' maintenant</button></div></div>';
+    return;
+  }
+  if(e.id!==attendue.id){
+    app.innerHTML='<header class="top"><h1>🏭 Mise en route</h1></header>'+
+      '<div class="carte"><div style="color:var(--rouge);font-weight:700">⚠ Pas dans l\'ordre</div>'+
+      '<div class="etape-instr">Tu as scanné l\'étape <b>n°'+e.ordre+'</b>, mais l\'étape à faire maintenant est la <b>n°'+attendue.ordre+' — '+esc(attendue.titre)+'</b>.</div>'+
+      '<div class="row"><button class="b-ink" onclick="afficherEtape(\''+attendue.id+'\')">Faire l\'étape n°'+attendue.ordre+'</button></div></div>';
+    return;
+  }
+  afficherEtape(e.id);
+}
+
+function afficherEtape(id){
+  var e=ETAPES_CACHE.find(function(x){return x.id===id;}); if(!e)return;
+  var faites=progGet().filter(function(fid){return ETAPES_CACHE.some(function(x){return x.id===fid;});});
+  var cps=Array.isArray(e.checkpoints)?e.checkpoints:[];
+  app.innerHTML='<header class="top"><h1>🏭 Mise en route</h1></header>'+
+    '<div class="compte">Étape '+(faites.length+1)+' sur '+ETAPES_CACHE.length+'</div>'+
+    '<div class="carte">'+
+      '<div><span class="etape-num">'+e.ordre+'</span><span class="etape-titre">'+esc(e.titre)+'</span></div>'+
+      (e.photo_url?'<img class="vign" src="'+esc(e.photo_url)+'">':'')+
+      (e.instruction?'<div class="etape-instr">'+esc(e.instruction)+'</div>':'')+
+      (cps.length?'<div style="margin-top:10px;font-weight:700">À vérifier :</div>'+cps.map(function(c){return '<label style="display:flex;gap:10px;align-items:center;font-size:15px;font-weight:600;padding:6px 0"><input type="checkbox" class="cpchk" style="width:22px;height:22px;flex:none"> '+esc(c)+'</label>';}).join(''):'')+
+      '<div class="row" style="margin-top:12px"><button class="b-ok" id="valider">✅ C\'est fait — étape suivante</button></div>'+
+      '<div class="msg" id="p_msg"></div>'+
     '</div>';
+  $('valider').onclick=function(){
+    var chks=[].slice.call(document.querySelectorAll('.cpchk'));
+    var manque=chks.filter(function(c){return !c.checked;}).length;
+    if(manque){ $('p_msg').style.color='#b3261e'; $('p_msg').textContent='Coche tous les points « c\'est fait ✓ » avant de valider ('+manque+' restant'+(manque>1?'s':'')+').'; return; }
+    var f=progGet(); if(f.indexOf(e.id)<0)f.push(e.id); progSet(f);
+    var restantes=ETAPES_CACHE.filter(function(x){return f.indexOf(x.id)<0;});
+    if(!restantes.length) return ecranTermine(ETAPES_CACHE.length);
+    var suiv=restantes[0];
+    app.innerHTML='<header class="top"><h1>🏭 Mise en route</h1></header>'+
+      '<div class="carte" style="background:#e7f3ec"><div style="color:var(--vert);font-weight:700;font-size:17px">✓ Étape '+e.ordre+' validée</div></div>'+
+      '<div class="carte"><div class="etape-instr" style="font-size:16px">Prochaine étape : <b>n°'+suiv.ordre+' — '+esc(suiv.titre)+'</b></div>'+
+      '<div style="font-weight:700;color:var(--orange);margin-top:6px">📷 Scanne son QR code pour continuer.</div></div>';
+  };
+}
+
+function ecranTermine(total){
+  app.innerHTML='<header class="top"><h1>🏭 Mise en route</h1></header>'+
+    '<div class="carte" style="text-align:center"><div style="font-size:42px">🎉</div>'+
+    '<div style="font-weight:700;font-size:18px;color:var(--vert)">Mise en route terminée</div>'+
+    '<div class="etape-instr">Les '+total+' étapes ont été validées.</div>'+
+    '<div class="row" style="justify-content:center"><button class="b-sec" onclick="if(confirm(\'Recommencer la mise en route à zéro ?\')){progReset();location.href=location.pathname+location.search;}">↺ Recommencer</button></div></div>';
 }
 
 route();
