@@ -159,7 +159,7 @@ mark{background:#fff2a8;padding:0 1px;border-radius:2px}
 /* =====================================================================
    GMAO BdL — v1
    ===================================================================== */
-var VERSION='v9.40';
+var VERSION='v9.41';
 var SB_URL='https://wjaesphordfjzavnptpu.supabase.co';
 var SB_KEY='sb_publishable_5mm_jnRkeRucn-VSNc6nhA_Htc6PBk8';
 var sb=supabase.createClient(SB_URL,SB_KEY);
@@ -1942,7 +1942,8 @@ VUES.doublons=async function(){
 };
 async function fusionner(garder,suppr,retour){
   var a=ARTID[garder],b=ARTID[suppr];if(!a||!b)return;
-  if(!confirm('Fusionner « '+b.designation+' » ('+(b.ref||'sans réf.')+', stock '+(+b.stock||0)+') DANS « '+a.designation+' » ('+(a.ref||'sans réf.')+', stock '+(+a.stock||0)+') ?\n\nStock total : '+((+a.stock||0)+(+b.stock||0))+'. Fournisseurs, machines et historique regroupés. La 2e fiche disparaît.'))return;
+  // v9.41 - Réf. affichée = refArt (interne, sinon constructeur, sinon fournisseur) + rappel : pièce de remplacement = associer, pas fusionner.
+  if(!confirm('Fusionner « '+b.designation+' » ('+(refArt(b)||'sans réf.')+', stock '+(+b.stock||0)+') DANS « '+a.designation+' » ('+(refArt(a)||'sans réf.')+', stock '+(+a.stock||0)+') ?\n\nStock total : '+((+a.stock||0)+(+b.stock||0))+'. Fournisseurs, machines et historique regroupés. La 2e fiche disparaît.\n\nPièce différente (remplaçante, équivalente…) ? Annule et utilise plutôt « + Associer une pièce » sur la fiche.'))return;
   // v9.40 - Après une fusion lancée depuis la fiche elle-même, le lien ne change pas : il faut redessiner la page, sinon on voit l'ancienne fiche.
   //         Et si la 2e fiche existe encore après rechargement, la base n'a rien fait (droits RLS…) : on le dit au lieu d'afficher « fusionnées ».
   try{await q(sb.rpc('gmao_fusionner',{p_garder:garder,p_suppr:suppr}));await chargerTout();
