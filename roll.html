@@ -382,14 +382,6 @@ function demanderNumero(garde){
 }
 function choisirMoi(suite){
   var ps=(INFO&&INFO.personnes)||[];
-  if(!ps.length){ /* liste pas encore chargee (ex. arrivee par ?m=1) : on la charge d'abord */
-    $('main').innerHTML='<div class="carte">Chargement de la liste…</div>';
-    sb.rpc('roll_info',{p_numero:'R-001'}).then(function(r){
-      if(r.error||!r.data||!r.data.personnes){$('main').innerHTML='<div class="carte alerte">Pas de réseau : réessayez.</div><button class="gros g" onclick="location.reload()">Réessayer</button>';return;}
-      if(!INFO)INFO={};INFO.personnes=r.data.personnes;choisirMoi(suite);
-    },function(){$('main').innerHTML='<div class="carte alerte">Pas de réseau : réessayez.</div><button class="gros g" onclick="location.reload()">Réessayer</button>';});
-    return;
-  }
   $('main').innerHTML='<div class="carte"><b>Qui êtes-vous ?</b><div class="s">À faire une seule fois sur ce téléphone.</div><label style="display:block;margin-top:10px">Nom</label><select id="mP">'+ps.map(function(p){return '<option value="'+p.id+'">'+esc(p.nom)+' ('+esc(libRoles(p.role))+')</option>';}).join('')+'</select>'+
     '<label>Code à 4 chiffres</label><input id="mC" inputmode="numeric" maxlength="6" type="password"><button class="gros" id="mOk">Valider</button></div>';
   $('mOk').onclick=function(){var p=ps.find(function(x){return x.id===$('mP').value;}),c=$('mC').value.trim();if(!p||!c)return;MOI={id:p.id,nom:p.nom,role:p.role,code:c};ecrire('roll_moi',MOI);majMoi();if(suite)suite();else afficher();};
@@ -880,12 +872,10 @@ function choisirTournee(g,cl){
         return '<div data-c="'+esc(c)+'" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 4px;border-bottom:1px solid #eef0f2"><span style="flex:1;font-size:19px;font-weight:600">'+(sel[c]?'☑':'☐')+' '+esc(c)+'</span><b style="color:var(--orange)">'+g[c].q.length+'</b></div>';
       }).join('')+'</div>'+
       '<div class="carte" style="text-align:center;background:#1f2a35;color:#fff"><div style="font-size:16px">Total à charger</div><div style="font-size:36px;font-weight:900">'+n+' chariot'+(n>1?'s':'')+'</div></div>'+
-      '<button class="gros v" id="tGo"'+(n?'':' disabled')+'>✅ C\'est parti — charger '+n+' chariot'+(n>1?'s':'')+'</button>'+
-      '<button class="gros g" id="tSkip" style="background:#fff;color:#1f2a35;border:2px solid #1f2a35;margin-top:6px">🚛 Je ne charge rien — partir chercher du sale</button>';
+      '<button class="gros v" id="tGo"'+(n?'':' disabled')+'>✅ C\'est parti — charger '+n+' chariot'+(n>1?'s':'')+'</button>';
     $('main').innerHTML=h;
     $('tL').onclick=function(e){var t=e.target.closest('[data-c]');if(!t)return;var c=t.getAttribute('data-c');sel[c]=!sel[c];render();};
     $('tGo').onclick=function(){var chosen=chargeable.filter(function(c){return sel[c];});if(!chosen.length)return;selChgSet(chosen);ecranChargement();};
-    $('tSkip').onclick=function(){if(!confirm('Partir sans rien charger ?\n\n(Tu vas juste chercher du sale, aucun chariot propre à charger.)'))return;poserCharge(false);CHG=null;demanderNumero();};
   }
   render();
 }
@@ -1261,9 +1251,6 @@ function chargerNumeros(){if(!NUML||!NUML.length)return;var l=NUML.slice(),m=NUM
 /* ---------- « Je suis chez… » : le chauffeur choisit le client (QR absent ou abîmé) ---------- */
 async function jeSuisChez(suite){
   if(bloquerClient())return;
-  // Annuaire complet des clients : indispensable pour aller chez un client qui n'a PAS de linge au chargement du jour (ex. aller chercher du sale). On le (re)charge s'il manque.
-  if(!EXTRA.length){var z0=$('acts')||$('main');if(z0)z0.innerHTML='<div class="carte">Chargement de la liste des clients…</div>';
-    try{var rc=await sb.rpc('roll_clients');if(!rc.error&&Array.isArray(rc.data)&&rc.data.length){EXTRA=rc.data;ecrire('roll_clients_extra',EXTRA);}}catch(e){}}
   var cam=[];try{var r=await sb.rpc('roll_camion',{p_personne:MOI.id,p_code:MOI.code});if(!r.error&&r.data&&r.data.ok)cam=r.data.camion;}catch(e){}
   var g={};cam.forEach(function(x){if(x.client)g[x.client]=(g[x.client]||0)+1;});
   var dans=Object.keys(g).sort(function(a,b){return a.localeCompare(b,'fr');});
