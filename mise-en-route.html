@@ -158,9 +158,9 @@ function redimImage(file){
 }
 async function uploadPhoto(file){
   var blob = await redimImage(file);
-  var path = 'etape_'+Date.now()+'.jpg';
-  var up = await sb.storage.from('mise-photos').upload(path, blob, { contentType:'image/jpeg', upsert:true });
-  if(up.error) throw up.error;
+  var path = 'etape_'+Date.now()+'-'+Math.random().toString(36).slice(2,8)+'.jpg';  // nom unique : pas besoin d'écraser (upsert)
+  var up = await sb.storage.from('mise-photos').upload(path, blob, { contentType:'image/jpeg' });
+  if(up.error) throw new Error('photo non envoyée ('+up.error.message+')');
   return sb.storage.from('mise-photos').getPublicUrl(path).data.publicUrl;
 }
 
@@ -177,12 +177,12 @@ async function sauverEtape(){
     var email = (USER&&USER.email)||'';
     if(EDIT_ID){
       var u=await sb.from('mise_etapes').update({titre:titre,instruction:instruction,photo_url:photo_url,checkpoints:checkpoints}).eq('id',EDIT_ID);
-      if(u.error) throw u.error;
+      if(u.error) throw new Error('étape non modifiée ('+u.error.message+')');
     } else {
       var mx=await sb.from('mise_etapes').select('ordre').order('ordre',{ascending:false}).limit(1);
       var ordre=(mx.data&&mx.data[0]?mx.data[0].ordre:0)+1;
       var ins=await sb.from('mise_etapes').insert({ordre:ordre,titre:titre,instruction:instruction,photo_url:photo_url,checkpoints:checkpoints,cree_par:email});
-      if(ins.error) throw ins.error;
+      if(ins.error) throw new Error('étape non créée ('+ins.error.message+')');
     }
     EDIT_ID=null; EDIT_PHOTO='';
     await builder();
