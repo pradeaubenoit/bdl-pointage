@@ -1024,14 +1024,18 @@ VUES.tournees=async function(){
     var seg=[];
     L.forEach(function(s){var lieu=(s.etape==='charge')?'BdL — chargement':(s.etape==='rentre'?'BdL — déchargement linge sale':(s.client||'?'));
       var g=seg[seg.length-1];if(!g||g.lieu!==lieu||s.etape==='arrivee'&&g.dep){g={lieu:lieu,bdl:s.etape==='charge'||s.etape==='rentre',a:s.quand,b:s.quand,liv:[],rep:[],ch:[],re:[]};seg.push(g);}
-      g.b=s.quand;if(s.etape==='arrivee'){g.arr=s.quand;g.sansQR=!!s.note;return;}if(s.etape==='depart'){g.dep=s.quand;return;}var n={n:num[s.roll_id]||'?',c:s.client||'',id:s.roll_id};var Lx=({charge:g.ch,livre:g.liv,repris:g.rep,rentre:g.re})[s.etape];if(!Lx.some(function(x){return x.id===n.id;}))Lx.push(n);if(s.etape==='charge'&&/chauffeur absent au scan/.test(s.note||''))g.bureauAbsent=true;});   // même chariot scanné 2 fois au même arrêt : compté une fois
+      g.b=s.quand;if(s.etape==='arrivee'){g.arr=s.quand;g.sansQR=!!s.note;return;}if(s.etape==='depart'){g.dep=s.quand;return;}var n={n:num[s.roll_id]||'?',c:s.client||'',id:s.roll_id};var Lx=({charge:g.ch,livre:g.liv,repris:g.rep,rentre:g.re})[s.etape];if(!Lx.some(function(x){return x.id===n.id;}))Lx.push(n);if(s.etape==='charge'&&/chauffeur absent au scan/.test(s.note||''))g.bureauAbsent=true;if(s.etape==='charge'&&/pour demain/i.test(s.note||''))g.pourDemain=true;});   // même chariot scanné 2 fois au même arrêt : compté une fois
     // Arrêt où aucun chariot n'est déposé / repris / chargé : « Où suis-je ? » tapé par erreur (mauvais bouton) → masqué du déroulé
     seg=seg.filter(function(g){return g.bdl||g.liv.length||g.rep.length||g.ch.length||g.re.length;});
     seg=seg.reduce(function(acc,g){var d=acc[acc.length-1];if(d&&d.lieu===g.lieu&&!g.arr){d.b=g.b;d.liv=d.liv.concat(g.liv);d.rep=d.rep.concat(g.rep);d.ch=d.ch.concat(g.ch.filter(function(x){return !d.ch.some(function(y){return y.id===x.id;});}));d.re=d.re.concat(g.re);if(g.dep)d.dep=g.dep;if(g.bureauAbsent)d.bureauAbsent=true;}else acc.push(g);return acc;},[]);
     if(!seg.length)return;
     // Chargement du soir = chargements faits après la dernière livraison / reprise / déchargement de la journée (le camion repart de chez le chauffeur)
     var dernierTerrain=-1;seg.forEach(function(g,i){if(g.liv.length||g.rep.length||g.re.length)dernierTerrain=i;});   // dernière vraie action (dépôt, reprise, déchargement) ; un arrêt sans chariot ne compte pas
-    var soir=seg.filter(function(g,i){return i>dernierTerrain&&g.lieu==='BdL — chargement'&&!g.bureauAbsent&&dernierTerrain>=0;});   // un chargement fait par le bureau (chauffeur absent au scan) n'est PAS « pour demain » : c'est du jour
+    // Le chauffeur répond « journée terminée ? » au déchargement : les chargements « pour demain » sont alors marqués explicitement. On fait confiance à ce marquage s'il existe ; sinon on garde l'ancienne déduction par la chronologie.
+    var marqueDemain=seg.some(function(g){return g.pourDemain;});
+    var soir=marqueDemain
+      ? seg.filter(function(g){return g.pourDemain;})
+      : seg.filter(function(g,i){return i>dernierTerrain&&g.lieu==='BdL — chargement'&&!g.bureauAbsent&&dernierTerrain>=0;});   // un chargement fait par le bureau (chauffeur absent au scan) n'est PAS « pour demain » : c'est du jour
     var aBureauAbsent=seg.some(function(g){return g.bureauAbsent;});
     var premierSoir=soir.length?seg.indexOf(soir[0]):-1;
     var finTournee=((soir.length||aBureauAbsent)&&dernierTerrain>=0)?seg[dernierTerrain].b:L[L.length-1].quand;
