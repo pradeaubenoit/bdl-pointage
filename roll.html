@@ -56,7 +56,9 @@ var sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:false}});
 // il n'est pas à charger aujourd'hui → retiré des listes « au quai » et des alertes, montré à part.
 function pourDe(n){var m=String(n||'').match(/📅\s*(\d{1,2})\/(\d{1,2})/);if(!m)return null;var a=new Date(),d=new Date(a.getFullYear(),+m[2]-1,+m[1]);if(d<new Date(a.getFullYear(),a.getMonth(),a.getDate()-180))d.setFullYear(a.getFullYear()+1);return d;}
 function plusTard(x){var d=pourDe(x&&x.note);if(!d)return false;var a=new Date();return d>new Date(a.getFullYear(),a.getMonth(),a.getDate(),23,59);}
-(function(){var o=sb.rpc.bind(sb);sb.rpc=function(fn,args){var pr=Promise.resolve(o(fn,args));   // UNE seule exécution de la requête (la requête Supabase repart à chaque .then)
+(function(){var o=sb.rpc.bind(sb);sb.rpc=function(fn,args){
+  if(fn==='roll_scan'&&args&&args.p_etape==='charge'&&typeof findejourGet==='function'&&findejourGet()===true){args=Object.assign({},args,{p_note:(args.p_note?args.p_note+' · ':'')+'🌙 pour demain'});}   // le chauffeur a répondu « journée terminée » → ce chargement est pour demain
+  var pr=Promise.resolve(o(fn,args));   // UNE seule exécution de la requête (la requête Supabase repart à chaque .then)
   if(fn==='roll_scan'&&args)pr.then(function(r){if(r&&!r.error&&r.data&&r.data.ok){try{localStorage.setItem('roll_dernier_scan',JSON.stringify({n:args.p_numero,e:args.p_etape,c:args.p_client||'',t:Date.now()}));}catch(e){}setTimeout(majAnnul,50);}}).catch(function(){});
   if(fn==='roll_scan'&&args&&args.p_etape==='charge')pr.then(function(r){if(r&&!r.error&&r.data&&r.data.ok){try{localStorage.setItem('roll_dernier_charge',new Date().toISOString());}catch(e){}}}).catch(function(){});
   if(fn==='roll_camion'||fn==='roll_client')return pr.then(function(r){try{var d=r&&r.data;
@@ -89,6 +91,13 @@ var OUVERT_CAM=null;   // dernier chariot ouvert PAR LA CAMÉRA {n,t} : preuve q
 function dechNonAdd(n,client){var o=lire('roll_nonctrl_dech',null);if(!o||o.j!==jourIso())o={j:jourIso(),l:[]};if(!o.l.some(function(x){return x.n===n&&nrm(x.c)===nrm(client||'');}))o.l.push({n:n,c:client||''});ecrire('roll_nonctrl_dech',o);}
 function dechNonListe(client){var o=lire('roll_nonctrl_dech',null);if(!o||o.j!==jourIso())return [];return o.l.filter(function(x){return !client||nrm(x.c)===nrm(client);}).map(function(x){return x.n;});}
 function dechNonRaz(client){var o=lire('roll_nonctrl_dech',null);if(!o||o.j!==jourIso())return;o.l=client?o.l.filter(function(x){return nrm(x.c)!==nrm(client);}):[];ecrire('roll_nonctrl_dech',o);}
+/* ——— Tournée : clé PROPRE « roll_seltour » (ne touche plus au drapeau « roll_tournee ») ——— */
+function selChgGet(){var o=lire('roll_seltour',null);return (o&&o.j===jourIso())?o:null;}
+function selChgSet(clients){ecrire('roll_seltour',{j:jourIso(),clients:clients||[]});}
+function selChgRaz(){try{localStorage.removeItem('roll_seltour');}catch(e){}}
+/* ——— Fin de journée : réponse du chauffeur à « Ta journée est-elle terminée ? » (par jour) ——— */
+function findejourGet(){var o=lire('roll_findejour',null);return (o&&o.j===jourIso())?o.val:null;}
+function findejourSet(v){ecrire('roll_findejour',{j:jourIso(),val:!!v});}
 function cleRep(c,q){return nrm(c)+'|'+(q||[]).slice().sort().join(',');}
 function dejaRepondu(c,q){return !!lire('roll_rep_'+jourIso(),{})[cleRep(c,q)];}
 /* Chargement obligatoire : après avoir vidé son camion (ou ouvert l'écran Chargement), le chauffeur est À LA BDL.
@@ -852,6 +861,26 @@ async function majChargementAuto(){
 }
 setInterval(majChargementAuto,30000);
 document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')majChargementAuto();});
+function choisirTournee(g,cl){
+  var chargeable=cl.filter(function(c){return g[c].q.length;});
+  var sel={};
+  function total(){return chargeable.reduce(function(t,c){return t+(sel[c]?g[c].q.length:0);},0);}
+  function render(){
+    var n=total();
+    var h='<div class="carte" style="text-align:center"><div style="font-size:22px;font-weight:800">🚚 Qu\'est-ce que tu charges ?</div><div class="s">Coche les clients de ta tournée du jour.</div></div>'+
+      '<div class="carte liste" style="max-height:none" id="tL">'+chargeable.map(function(c){
+        return '<div data-c="'+esc(c)+'" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 4px;border-bottom:1px solid #eef0f2"><span style="flex:1;font-size:19px;font-weight:600">'+(sel[c]?'☑':'☐')+' '+esc(c)+'</span><b style="color:var(--orange)">'+g[c].q.length+'</b></div>';
+      }).join('')+'</div>'+
+      '<div class="carte" style="text-align:center;background:#1f2a35;color:#fff"><div style="font-size:16px">Total à charger</div><div style="font-size:36px;font-weight:900">'+n+' chariot'+(n>1?'s':'')+'</div></div>'+
+      '<button class="gros v" id="tGo"'+(n?'':' disabled')+'>✅ C\'est parti — charger '+n+' chariot'+(n>1?'s':'')+'</button>'+
+      '<button class="gros g" id="tSkip" style="background:#fff;color:#1f2a35;border:2px solid #1f2a35;margin-top:6px">🚛 Je ne charge rien — partir chercher du sale</button>';
+    $('main').innerHTML=h;
+    $('tL').onclick=function(e){var t=e.target.closest('[data-c]');if(!t)return;var c=t.getAttribute('data-c');sel[c]=!sel[c];render();};
+    $('tGo').onclick=function(){var chosen=chargeable.filter(function(c){return sel[c];});if(!chosen.length)return;selChgSet(chosen);ecranChargement();};
+    $('tSkip').onclick=function(){if(!confirm('Partir sans rien charger ?\n\n(Tu vas juste chercher du sale, aucun chariot propre à charger.)'))return;poserCharge(false);CHG=null;demanderNumero();};
+  }
+  render();
+}
 async function ecranChargement(msg,d){
   if(!MOI)return;
   if(ARRET){ARRET=null;try{localStorage.removeItem('roll_arret');}catch(e){}}
@@ -876,6 +905,8 @@ async function ecranChargement(msg,d){
   try{var _pb=cl.filter(function(c){return (estFav(c)&&(g[c].vide||g[c].q.length))||(g[c].ch.length&&g[c].q.length);});
     var _restes=_pb.filter(function(c){return g[c].q.length;}).map(function(c){return {client:c,restes:g[c].q,charges:g[c].ch.length};});
     ecrire('roll_quai_'+MOI.id,{restes:_restes,camion:(d.camion||[]).length,maj:Date.now()});}catch(e){}
+  // Début de chargement : le chauffeur choisit lui-même ses clients du jour (tant qu'il n'a pas validé sa tournée)
+  if(!CHG&&aRole('chauffeur')&&!aRole('bureau')&&!selChgGet()&&cl.some(function(c){return g[c].q.length;}))return choisirTournee(g,cl);   // début de chargement : le chauffeur choisit sa tournée (le bureau voit la liste complète)
   var h=msg?'<div class="carte ok">'+msg+'</div>':'';
   if(CHG&&g[CHG]&&!g[CHG].vide){var x=g[CHG],tot=x.ch.length+x.q.length,fini=!x.q.length;
     if(aRole('chauffeur')&&!aRole('bureau')){if(x.q&&x.q.length)ctrlVusAdd(x.q);if(x.ch&&x.ch.length)ctrlVusAdd(x.ch);}   // numéros montrés à l'écran (à charger ET déjà dans le camion) → mémorisés « vus »
@@ -888,6 +919,11 @@ async function ecranChargement(msg,d){
       '<button class="gros g" id="chRet">← Tous les clients</button>';
   }else{
     CHG='';
+    var _sel=(aRole('chauffeur')&&!aRole('bureau'))?selChgGet():null;
+    if(_sel){var _selC=cl.filter(function(c){return _sel.clients.some(function(z){return nrm(z)===nrm(c);});});
+      var _tot=_selC.reduce(function(t,c){return t+g[c].ch.length+g[c].q.length;},0),_ch=_selC.reduce(function(t,c){return t+g[c].ch.length;},0),_reste=_tot-_ch;
+      h+='<div class="carte" style="text-align:center;background:'+(_reste?'#1f2a35':'var(--vert)')+';color:#fff"><div style="font-size:15px">🚚 Ta tournée</div><div style="font-size:30px;font-weight:900">'+_ch+' / '+_tot+' chargé'+(_ch>1?'s':'')+'</div>'+(_reste?'<div style="font-size:18px;font-weight:700">reste '+_reste+' chariot'+(_reste>1?'s':'')+' à charger</div>':'<div style="font-size:18px;font-weight:700">✓ tournée complète</div>')+'<button class="gros g" id="tMod" style="margin:8px 0 0;background:#ffffff22;color:#fff;border:1px solid #ffffff55">✏️ Changer ma sélection</button></div>';
+    }
     var tq=d.a_quai.length,inc=incomplets(d);h+=bandeauIncomplet(inc);
     var cleInc=inc.map(function(x){return x.c+x.q.join();}).join('|');if(cleInc&&cleInc!==VU_INC&&navigator.vibrate)navigator.vibrate([300,150,300]);VU_INC=cleInc;
     var mesC=cl.filter(function(c){return estFav(c)&&!g[c].vide;});
@@ -915,6 +951,7 @@ async function ecranChargement(msg,d){
     $('fL').onclick=function(e){var t=e.target.closest('[data-c]');if(t){basculerFav(t.getAttribute('data-c'));rendre();}};
     $('fX').onclick=function(){ecranChargement(null,d);};};
   if($('chRet'))$('chRet').onclick=function(){CHG='';ecranChargement(null,d);};
+  if($('tMod'))$('tMod').onclick=function(){selChgRaz();CHG='';ecranChargement();};
   $('chFinHaut').onclick=function(){$('chFin').onclick();};
   $('chFin').onclick=function(){
     // ⚠ Garde-fou : le chauffeur valide-t-il sans avoir scanné un seul chariot LUI-MÊME aujourd'hui ?
@@ -945,7 +982,7 @@ async function ecranChargement(msg,d){
       $('main').innerHTML='<div class="carte ok">🏁 Chargement terminé<div style="font-size:18px;margin-top:6px">🚚 '+d.camion.length+' chariot'+(d.camion.length>1?'s':'')+' dans le camion</div></div>'+
         (nonOk.length?'<div class="carte alerte">📨 Atelier prévenu pour : '+nonOk.map(esc).join(', ')+'</div>':'')+
         (autres.length?'<div class="carte s">Prêts pour d\'autres chauffeurs : '+autres.map(function(c){return esc(c)+' ('+g[c].q.length+')';}).join(' · ')+'</div>':'');
-      ctrlRaz();}
+      ctrlRaz();selChgRaz();}
     function prevenir(c){var x=g[c],t='🚚 '+MOI.nom+' part sans '+(x.vide?'aucun chariot':'tous les chariots')+' pour « '+c+' »'+(x.q.length?' — restent à quai : '+x.q.join(', '):' — rien de prêt')+'. Est-ce normal ?';
       fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'messageEnvoyer',de:'🚚 '+MOI.nom,client:c,journee:new Date().toISOString().slice(0,10),texte:t})}).catch(function(){});}
     // UN seul écran : tous les clients pas complets d'un coup, « normal » par défaut ; on touche une ligne si ce n'est PAS normal
@@ -1007,8 +1044,13 @@ async function dechargerTout(){
     if(navigator.vibrate)navigator.vibrate(120);if(ok.length)poserCharge(true);
     if(ok.length)fetch(LINGE_API,{method:'POST',body:JSON.stringify({action:'camionVide',chauffeur:MOI.nom,nb:ok.length,numeros:ok})}).catch(function(){});   // prévient Benoît par email que le camion a été vidé
     alerteResteCamion(propres);   // ... et s'il reste des chariots propres non livrés à bord, alerte Benoît
+    var _fj='<div class="carte"><b style="font-size:19px">Ta journée est-elle terminée ?</b>'+
+      '<button class="gros v" id="fjOui" style="margin-top:10px">🌙 Oui, terminée</button>'+
+      '<button class="gros" id="fjNon" style="background:#fff;color:#1f2a35;border:2px solid #1f2a35">↩ Non, je repars en tournée</button></div>';
     $('main').innerHTML='<div class="carte ok">✓ '+ok.length+' chariot'+(ok.length>1?'s':'')+' déchargé'+(ok.length>1?'s':'')+' à la BdL (sale)</div>'+
-      (ko.length?'<div class="carte alerte">Pas enregistrés (réseau ?) : '+ko.map(esc).join(', ')+'</div><button class="gros" onclick="dechargerTout()">Réessayer</button>':'');
+      (ko.length?'<div class="carte alerte">Pas enregistrés (réseau ?) : '+ko.map(esc).join(', ')+'</div><button class="gros" onclick="dechargerTout()">Réessayer</button>':_fj);
+    if($('fjOui'))$('fjOui').onclick=function(){findejourSet(true);$('main').innerHTML='<div class="carte ok">🌙 Bonne fin de journée.<div class="s" style="margin-top:6px">Si tu charges maintenant, ce sera noté « pour demain » : tu feras « Terminer le chargement » demain matin.</div></div><button class="gros" onclick="afficherOuAccueil()">OK</button>';};
+    if($('fjNon'))$('fjNon').onclick=function(){findejourSet(false);$('main').innerHTML='<div class="carte ok">↩ OK, tu repars en tournée.<div class="s" style="margin-top:6px">Recharge ta prochaine tournée, puis fais « Terminer le chargement » en partant, comme d\'habitude.</div></div><button class="gros" onclick="afficherOuAccueil()">OK</button>';};
   };
 }
 function resumeCamion(d){
