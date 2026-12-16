@@ -906,7 +906,7 @@ async function ecranChargement(msg,d){
     var _restes=_pb.filter(function(c){return g[c].q.length;}).map(function(c){return {client:c,restes:g[c].q,charges:g[c].ch.length};});
     ecrire('roll_quai_'+MOI.id,{restes:_restes,camion:(d.camion||[]).length,maj:Date.now()});}catch(e){}
   // Début de chargement : le chauffeur choisit lui-même ses clients du jour (tant qu'il n'a pas validé sa tournée)
-  if(!CHG&&aRole('chauffeur')&&!selChgGet()&&cl.some(function(c){return g[c].q.length;}))return choisirTournee(g,cl);  /* TEST : bureau inclus pour que Benoît puisse tester (la vraie appli exclut le bureau) */
+  if(!CHG&&aRole('chauffeur')&&!selChgGet()&&!(d.camion&&d.camion.length)&&cl.some(function(c){return g[c].q.length;}))return choisirTournee(g,cl);  /* TEST : bureau inclus ; tournée seulement camion vide */
   var h=msg?'<div class="carte ok">'+msg+'</div>':'';
   if(CHG&&g[CHG]&&!g[CHG].vide){var x=g[CHG],tot=x.ch.length+x.q.length,fini=!x.q.length;
     if(aRole('chauffeur')&&!aRole('bureau')){if(x.q&&x.q.length)ctrlVusAdd(x.q);if(x.ch&&x.ch.length)ctrlVusAdd(x.ch);}   // numéros montrés à l'écran (à charger ET déjà dans le camion) → mémorisés « vus »
