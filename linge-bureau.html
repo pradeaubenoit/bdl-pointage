@@ -527,7 +527,7 @@ function afficher() {
     const et = etat(c);
     if (et === 'pointe') t.classList.add('pointe');
     else if (et === 'oubli') t.classList.add('vide');
-    else if (et === 'saisi') t.classList.add(c.termine ? 'pret' : 'saisi');
+    else if (et === 'saisi') t.classList.add((c.termine && !partiesPartielles(c)) ? 'pret' : 'saisi');
     else if (et === 'reporte') t.classList.add('reporte');
     else t.classList.add('absent');
     if (mode === 'jour' && !c.attendu && !c.ajoute) t.classList.add('nouveau');
@@ -543,8 +543,8 @@ function afficher() {
     else if (et === 'oubli' && c.reporteDe) html += '<span class="badge">Lavé le ' + c.reporteDe.slice(8, 10) + '/' + c.reporteDe.slice(5, 7) + ', rien saisi</span>';
     else if (et === 'oubli') html += '<span class="badge">' + (avecPlan() ? 'Lavé, rien saisi' : 'Rien reçu de l\'atelier') + '</span>';
     else if (et === 'absent') html += '<span class="badge">' + (c.lave ? 'Lavé, rien saisi' : 'Pas lavé aujourd\'hui') + '</span>';
+    else if (et === 'saisi' && partiesPartielles(c)) html += '<span class="badge">⚠ ' + libParties(c) + ' — pas prêt</span>';
     else if (et === 'saisi' && c.termine) html += '<span class="badge">✓ Terminé — à valider</span>';
-    else if (et === 'saisi' && partiesPartielles(c)) html += '<span class="badge">' + libParties(c) + '</span>';
     else if (avecPlan() && c.recu && !c.lave && !c.pointe && (c.reporteDe || laveLaVeille(c))) {
       const lv = c.reporteDe || laveLaVeille(c);
       html += '<span class="badge">Lavé le ' + lv.slice(8, 10) + '/' + lv.slice(5, 7) + '</span>';
