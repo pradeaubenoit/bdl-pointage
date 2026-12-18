@@ -69,6 +69,48 @@ function plusTard(x){var d=pourDe(x&&x.note);if(!d)return false;var a=new Date()
 function pretAuDepart(x){var t=null;try{t=localStorage.getItem('roll_dernier_charge');}catch(e){}
   if(!t||!x||!x.maj_le)return true;return new Date(x.maj_le).getTime()<=new Date(t).getTime();}
 var $=function(i){return document.getElementById(i);};
+/* ——— Camion pas à jour : chariots chargés un JOUR PRÉCÉDENT, encore dans le camion (coincés, jamais livrés) ——— */
+function coinceAck(){var o=lire('roll_coince_ack',null);return (o&&o.j===jourIso())?o.n:[];}
+function coinceAckAdd(n){var l=coinceAck();if(l.indexOf(n)<0)l.push(n);ecrire('roll_coince_ack',{j:jourIso(),n:l});}
+async function camionCoince(d){
+  var out=[],au=new Date().toDateString(),ack=coinceAck();
+  for(var k=0;k<(d.camion||[]).length;k++){var x=d.camion[k];
+    if(!x.client||plusTard(x)||ack.indexOf(x.numero)>=0)continue;            // vide / pour demain / déjà traité aujourd'hui
+    var mj=x.maj_le;
+    if(!mj){try{var i=await sb.rpc('roll_info',{p_numero:x.numero});if(!i.error&&i.data&&i.data.maj_le)mj=i.data.maj_le;}catch(e){}}
+    if(mj&&new Date(mj).toDateString()!==au)out.push({numero:x.numero,client:x.client,quand:mj});   // chargé un autre jour qu'aujourd'hui = coincé
+  }
+  return out;
+}
+var COINCE_EN_COURS=false;
+async function verifCamionCoince(d){
+  if(COINCE_EN_COURS||!(MOI&&aRole('chauffeur')&&!aRole('bureau')))return false;
+  var l=await camionCoince(d);if(!l.length)return false;
+  COINCE_EN_COURS=true;var i=0;
+  function fini(){COINCE_EN_COURS=false;ecranChargement();}
+  function ecran(){
+    if(i>=l.length)return fini();
+    var x=l[i],dte=new Date(x.quand).toLocaleDateString('fr-FR',{weekday:'long',day:'2-digit',month:'2-digit'});
+    $('main').innerHTML='<div class="carte"><div class="alerte" style="font-size:20px;text-align:center">⚠ CHARIOT ENCORE DANS TON CAMION</div>'+
+      '<div class="num" style="font-size:26px;margin-top:10px">'+esc(x.numero)+'</div>'+
+      '<div style="font-size:18px;margin:8px 0">Chargé pour <b>'+esc(x.client)+'</b> le '+esc(dte)+', jamais marqué livré.<br>Tu l\'as livré ?</div>'+
+      (l.length>1?'<div class="s">('+(i+1)+' / '+l.length+')</div>':'')+'</div>'+
+      '<button class="gros v" id="cOui">✅ Oui, je l\'ai livré — marquer livré</button>'+
+      '<button class="gros g" id="cNon" style="background:#fff;color:#1f2a35;border:2px solid #1f2a35;margin-top:6px">➡️ Non, il repart avec moi</button>';
+    $('cOui').onclick=async function(){
+      $('main').innerHTML='<div class="carte">Enregistrement…</div>';
+      try{var r=await sb.rpc('roll_scan',{p_numero:x.numero,p_personne:MOI.id,p_code:MOI.code,p_etape:'livre',p_client:x.client,p_note:'livré (rattrapage chauffeur au chargement : déposé, pas scanné)'});if(r.error)throw r.error;}
+      catch(e){mettreEnAttente(x.numero,'livre',x.client);}
+      coinceAckAdd(x.numero);i++;ecran();
+    };
+    $('cNon').onclick=function(){
+      coinceAckAdd(x.numero);
+      try{sb.rpc('roll_alerte',{p_personne:String(MOI.id),p_code:MOI.code,p_moment:'coince_garde',p_client:x.client,p_charges:null,p_restes:[x.numero],p_reponse:'⚠ '+x.numero+' chargé pour '+x.client+' le '+dte+', toujours dans le camion — le chauffeur le garde',p_detail:null}).then(function(){},function(){});}catch(e){}
+      i++;ecran();
+    };
+  }
+  ecran();return true;
+}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function lire(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch(e){return d;}}
 function ecrire(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
@@ -897,6 +939,7 @@ async function ecranChargement(msg,d){
       clearTimeout(window.RETRY_CHG);window.RETRY_CHG=setTimeout(function(){if($('chgErr')&&document.visibilityState==='visible')ecranChargement(msg);},5000);
       return;}}
   if(LINGE_PARTIES_JOUR!==jourIso())await majPartiesLinge();   // 1er affichage du jour : on récupère l'état atelier avant de dessiner (pas de clignotement)
+  if(await verifCamionCoince(d))return;   // camion pas à jour : chariots chargés un jour précédent, encore à bord → on demande avant de charger
   majMoi();CHG_NB=d.a_quai.length;
   var g={};function a(x,k){var c=x.client||'🧺 Chariots vides';c=Object.keys(g).find(function(z){return nrm(z)===nrm(c);})||c;(g[c]=g[c]||{ch:[],q:[]})[k].push(x.numero);}
   d.camion.forEach(function(x){a(x,'ch');});d.a_quai.forEach(function(x){a(x,'q');});
