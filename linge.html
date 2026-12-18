@@ -1446,6 +1446,20 @@ function valider() {
 function validerApresNom() {
   const op = lire(CLE_OP, '');
   if (!op) return;
+  // 🛡 Anti-doublon : une saisie IDENTIQUE est-elle DÉJÀ en attente d'envoi ? (réseau coupé → l'opérateur retape par doute)
+  const _jour = jourCourant();
+  const _items = Object.entries(quantites).filter(([, q]) => q > 0);
+  if (_items.length) {
+    const _file = lire(CLE_FILE, []);
+    const _dejaEnAttente = _items.every(([article, quantite]) => _file.some(l =>
+      l.client === clientCourant.client && l.article === article && Number(l.quantite) === Number(quantite) && l.date === _jour));
+    if (_dejaEnAttente && !confirm('⚠ Cette saisie est DÉJÀ enregistrée sur la tablette, en attente d\'envoi :\n\n' +
+        clientCourant.client + ' — ' + _items.map(e => e[1] + ' ' + e[0]).join(', ') +
+        '\n\nTu as sûrement retapé par doute — elle partira toute seule dès que le réseau revient.\n\nOK = ne PAS la refaire (recommandé)\nAnnuler = c\'est un VRAI 2e chariot identique, ajouter quand même')) {
+      toast('Déjà enregistré ✓ — pas de doublon');
+      return;
+    }
+  }
   const maintenant = new Date().toISOString();
   const lignes = Object.entries(quantites)
     .filter(([, q]) => q > 0)
