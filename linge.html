@@ -1985,6 +1985,7 @@ async function chariotsClient(c) {
       '<button data-imp="' + i + '" style="' + bt + 'border:2px solid #1f5fa8;color:#fff;background:#1f5fa8">🖨 Imprimer l\'étiquette</button>' +
       '<button data-qte="' + i + '" style="' + bt + 'border:2px solid #2e7d32;color:#2e7d32;background:#fff">✎ Corriger les quantités</button>' +
       '<button data-chg="' + i + '" style="' + bt + 'border:2px solid #1f5fa8;color:#1f5fa8;background:#fff">Changer le n° du chariot</button>' +
+      '<button data-mov="' + i + '" style="' + bt + 'border:2px solid #b25e00;color:#b25e00;background:#fff">📦➡ Déplacer du linge vers un autre chariot</button>' +
       '<button data-rep="' + i + '" style="' + bt + 'border:2px solid #6B4FA8;color:#6B4FA8;background:#fff">📅 Reporter ce chariot à une autre livraison</button></div>').join('')
       : '<div style="color:#666;margin-top:10px">Aucun chariot « prêt » pour ce client.</div>') +
     (cam.length ? '<div style="font-size:19px;font-weight:800;margin-top:16px">🚚 Déjà partis de l\'atelier (camion ou livrés aujourd\'hui)</div>' + cam.map((x, i) => '<div style="border:1px solid #f0c48a;background:#fff8ef;border-radius:12px;padding:10px 12px;margin-top:10px"><div style="font-size:22px;font-weight:900">' + rollEsc(x.numero) + ' <span style="font-size:15px;font-weight:600;color:#b25e00">' + rollEsc(x.ou) + '</span></div><div style="color:#1f5fa8;font-weight:600">📦 ' + rollEsc(x.note || 'contenu : voir en corrigeant') + '</div>' +
@@ -2005,6 +2006,7 @@ async function chariotsClient(c) {
   f.querySelectorAll('[data-cam]').forEach(b => b.onclick = () => corrigerQuantites(c, cam[+b.dataset.cam], true));
   f.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => reporterChariot(c, l[+b.dataset.rep]));
   f.querySelectorAll('[data-chg]').forEach(b => b.onclick = () => { const x = l[+b.dataset.chg]; deplacerLinge(c, x.numero, x.note || '', 'Nouveau numéro pour le linge de ' + x.numero + ' :'); });
+  f.querySelectorAll('[data-mov]').forEach(b => b.onclick = () => deplacerLingeEntreChariots(c, l[+b.dataset.mov]));
   if (document.getElementById('ccJ')) document.getElementById('ccJ').onclick = () => deplacerLinge(c, null, duJour, 'Numéro du chariot où est ce linge :');
 }
 /* ---------- 📅 Reporter un chariot prêt à une autre livraison ----------
@@ -2253,6 +2255,100 @@ async function deplacerLinge(c, ancien, contenu, question) {
     toast('🧺 ' + cible + ' : ' + total);
     chariotsClient(c);
   } catch (e) { toast('Pas de réseau : réessayez.', true); }
+}
+/* ---------- 📦➡ Déplacer une partie du linge d'un chariot vers un autre ----------
+   Retire de la source ET ajoute à la destination, côté saisie (facturation) ET côté Rolls :
+   le linge n'est jamais compté deux fois. */
+function qteChariot(client, article, chariot) {
+  return entreesJour(client, article, null).reduce((t, e) => t + (String(e.chariot || '') === String(chariot) ? (Number(e.q) || 0) : 0), 0);
+}
+async function moveReecrire(client, chariot, article, nv) {
+  // supprime les saisies (client, article, chariot) du jour et en recrée UNE à nv (si > 0). Renvoie l'id créé ou null.
+  const liees = saisiesDuChariot(client, article, chariot);
+  let pend = lire(CLE_FILE, []);
+  for (const o of liees) {
+    if (o.attente) { pend = pend.filter(l => String(l.id) !== String(o.id)); }
+    else {
+      if (jourRecap && Array.isArray(jourRecap.saisies)) jourRecap.saisies = jourRecap.saisies.filter(s => String(s.id) !== String(o.id));
+      try { await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'supprimerSaisie', id: o.id }) }); } catch (e) {}
+    }
+  }
+  ecrire(CLE_FILE, pend);
+  if (jourRecap) ecrire(CLE_JOUR, jourRecap);
+  if (nv > 0) {
+    const sais = { id: nouvelId(), horodatage: new Date().toISOString(), date: jourCourant(), client: client, article: article, quantite: nv, operateur: (lire(CLE_OP, '') || 'déplacement chariot'), chariot: chariot };
+    ecrire(CLE_FILE, lire(CLE_FILE, []).concat([sais]));
+    return sais.id;
+  }
+  return null;
+}
+async function deplacerLingeEntreChariots(c, source) {
+  const arts = [];
+  (c.articles || []).forEach(a => { const q = qteChariot(c.client, a, source.numero); if (q > 0) arts.push({ a: a, q: q }); });
+  if (!arts.length) { toast(source.numero + ' : rien à déplacer.', true); return; }
+  let f = document.getElementById('fondRoll');
+  if (!f) { f = document.createElement('div'); f.id = 'fondRoll'; f.style.cssText = 'position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px'; document.body.appendChild(f); }
+  const champ = 'width:110px;font-size:24px;font-weight:700;text-align:center;padding:8px;border:2px solid #ccd;border-radius:10px';
+  f.innerHTML = '<div style="background:#fff;border-radius:18px;padding:18px 20px;width:100%;max-width:520px;max-height:90vh;overflow:auto">' +
+    '<div style="font-size:22px;font-weight:800">📦➡ Déplacer du linge — ' + rollEsc(source.numero) + ' (' + rollEsc(c.client) + ')</div>' +
+    '<div style="color:#555;margin:4px 0 10px">Combien de chaque article veux-tu <b>sortir de ' + rollEsc(source.numero) + '</b> pour le mettre dans un autre chariot ? Le linge est <b>retiré d\'ici</b> et <b>ajouté là-bas</b> — jamais compté deux fois.</div>' +
+    arts.map((l, i) => '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #eef0f2"><span style="font-size:18px;font-weight:600">' + rollEsc(l.a) + '<div style="font-size:14px;color:#2e7d32;font-weight:700">dans ' + rollEsc(source.numero) + ' : ' + l.q + '</div></span>' +
+      '<input data-m="' + i + '" type="number" inputmode="numeric" value="" placeholder="0" style="' + champ + '"></div>').join('') +
+    '<div style="margin-top:14px;font-weight:700">Vers le chariot n° :</div>' +
+    '<input id="movDest" type="text" inputmode="numeric" placeholder="ex. 61" style="width:100%;font-size:22px;font-weight:700;text-align:center;padding:10px;border:2px solid #b25e00;border-radius:10px;margin-top:6px">' +
+    '<button id="movOk" style="width:100%;margin-top:14px;font-size:20px;padding:14px;border-radius:12px;border:none;background:#b25e00;color:#fff;font-weight:800">✓ Déplacer</button>' +
+    '<button id="movX" style="width:100%;margin-top:8px;font-size:18px;padding:12px;border-radius:12px;border:2px solid #999;background:#fff;font-weight:700">Annuler</button></div>';
+  f.style.display = 'flex';
+  document.getElementById('movX').onclick = () => chariotsClient(c);
+  document.getElementById('movOk').onclick = async () => {
+    const mv = arts.map((l, i) => {
+      const raw = String(f.querySelector('[data-m="' + i + '"]').value).trim();
+      let m = raw === '' ? 0 : (Number(raw.replace(',', '.')) || 0);
+      if (m < 0) m = 0; if (m > l.q) m = l.q;
+      return { a: l.a, q: l.q, m: m };
+    }).filter(e => e.m > 0);
+    if (!mv.length) { toast('Indique au moins une quantité à déplacer.', true); return; }
+    const cible = numRoll(String(f.querySelector('#movDest').value).trim());
+    if (!cible) { toast('Indique le chariot destination.', true); return; }
+    if (cible === source.numero) { toast('C\'est le même chariot.', true); return; }
+    let info; try { info = await rollRpc('roll_info', { p_numero: cible }); } catch (e) { toast('Pas de réseau.', true); return; }
+    if (!info || info.ok === false) { toast((info && info.error) || 'Chariot inconnu', true); return; }
+    if (info.etat !== 'pret' && info.etat !== 'bdl') { toast(cible + ' n\'est pas à l\'atelier (chargé/livré).', true); return; }
+    if (info.etat === 'pret' && info.client && sansAccent(info.client) !== sansAccent(c.client)) { toast(cible + ' est rempli pour « ' + info.client + ' ».', true); return; }
+    const resume = mv.map(e => e.a + ' ×' + e.m).join(', ');
+    if (!confirm('Déplacer de ' + source.numero + ' vers ' + cible + ' :\n' + resume + '\n\n' + source.numero + ' sera réduit, ' + cible + ' complété — jamais compté deux fois.')) return;
+    const id = await rollIdentite(cible); if (!id) return;
+    // états APRÈS déplacement, d'après la saisie (= facturation)
+    const srcMap = {}, dstMap = {};
+    (c.articles || []).forEach(a => { const qs = qteChariot(c.client, a, source.numero); if (qs > 0) srcMap[a] = qs; const qd = qteChariot(c.client, a, cible); if (qd > 0) dstMap[a] = qd; });
+    mv.forEach(e => { srcMap[e.a] = (srcMap[e.a] || 0) - e.m; if (srcMap[e.a] <= 0) delete srcMap[e.a]; dstMap[e.a] = (dstMap[e.a] || 0) + e.m; });
+    const noteStr = map => Object.keys(map).map(a => a + ' ' + map[a]).join(', ');
+    const noteSrc = Object.keys(srcMap).length ? avecTag(tagPour(source.note), noteStr(srcMap)) : '';
+    const noteDst = avecTag(tagPour(info.note), noteStr(dstMap));
+    try {
+      // 1) Rolls d'abord : si le code est refusé, on ne touche pas la facturation
+      const rD = await rollRpc('roll_scan', { p_numero: cible, p_personne: id.id, p_code: id.code, p_etape: 'rempli', p_client: c.client, p_note: noteDst });
+      if (!rD || !rD.ok) { if (/code/i.test((rD && rD.error) || '')) { try { localStorage.removeItem(CLE_ROLL_ID); } catch (e) {} } toast((rD && rD.error) || 'Refusé', true); return; }
+      const rS = noteSrc
+        ? await rollRpc('roll_scan', { p_numero: source.numero, p_personne: id.id, p_code: id.code, p_etape: 'rempli', p_client: c.client, p_note: noteSrc })
+        : await rollRpc('roll_scan', { p_numero: source.numero, p_personne: id.id, p_code: id.code, p_etape: 'vide', p_client: null, p_note: 'linge déplacé vers ' + cible });
+      if (!rS || !rS.ok) { toast(source.numero + ' : ' + ((rS && rS.error) || 'refusé') + ' — ' + cible + ' a reçu le linge, videz ' + source.numero + ' à la main.', true); }
+      // 2) Facturation : retirer de la source, ajouter à la destination
+      const nouveaux = [];
+      for (const e of mv) {
+        const idS = await moveReecrire(c.client, source.numero, e.a, srcMap[e.a] || 0); if (idS) nouveaux.push({ id: idS, ch: source.numero });
+        const idD = await moveReecrire(c.client, cible, e.a, dstMap[e.a]); if (idD) nouveaux.push({ id: idD, ch: cible });
+      }
+      rafraichirDeja();
+      await envoyer();
+      let tent = 0;
+      while (nouveaux.length && lire(CLE_FILE, []).some(l => nouveaux.some(n => n.id === l.id)) && tent < 6) { await new Promise(r => setTimeout(r, 400)); await envoyer(); tent++; }
+      for (const n of nouveaux) { try { await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'tagChariot', ids: [n.id], chariot: n.ch }) }); } catch (e) {} }
+      rafraichirDeja();
+      toast('📦➡ ' + resume + ' : ' + source.numero + ' → ' + cible);
+      chariotsClient(c);
+    } catch (e) { toast('Pas de réseau : réessayez.', true); }
+  };
 }
 async function rollIdentite(numero) {
   // Identité Rolls de la tablette (pour signer les scans chariot) : choisie UNE fois, indépendante de « qui saisit ».
