@@ -548,7 +548,7 @@ async function controleMaintenance(msg){
   var h=(msg?'<div class="carte ok">'+esc(msg)+'</div>':'')+'<div class="carte"><div style="font-size:20px;font-weight:800">🔧 Contrôle maintenance</div><div class="s">'+l.length+' chariot'+(l.length>1?'s':'')+' en maintenance — pointe Présent ou Absent.</div></div>';
   if(!l.length)h+='<div class="carte ok">Aucun chariot en maintenance. 👍</div>';
   if(l.length){
-    h+='<div class="carte"><input id="hsFiltre" placeholder="🔎 Chercher un n° (ex. 411)" autocapitalize="characters" style="width:100%;font-size:18px;padding:10px;border:2px solid #ccd;border-radius:10px;box-sizing:border-box"></div>';
+    h+='<div class="carte"><input id="hsFiltre" placeholder="🔎 Chercher un n° (ex. 411)" autocapitalize="characters" style="width:100%;font-size:18px;padding:10px;border:2px solid #ccd;border-radius:10px;box-sizing:border-box"><button class="gros g" style="margin:8px 0 0" onclick="scanVersFiltre()">📷 Scanner un n° (reste sur cette page)</button></div>';
     h+='<div class="carte" style="background:#e8f5ec;border:1px solid #2e7d32"><div style="font-size:18px;font-weight:800;color:#2e7d32">✅ À contrôler — rangés par le laveur ('+pretM.length+')</div><div class="s">Vides et devant l\'atelier.</div></div>';
     h+=pretM.length?pretM.map(carteHs).join(''):'<div class="carte s">Aucun pour l\'instant.</div>';
     h+='<div class="carte" style="background:#fff6e9;border:1px solid #b26a00"><div style="font-size:18px;font-weight:800;color:#b26a00">⏳ En attente — pas encore rangés ('+attenteM.length+')</div><div class="s">Encore pleins de linge.</div></div>';
@@ -1139,7 +1139,7 @@ async function ouvrirScanner(rafale){
       x.save();if(rot){x.translate(c.width,0);x.rotate(Math.PI/2);}
       x.drawImage(v,sx,sy,cw,ch,0,0,Math.round(cw*k),Math.round(ch*k));x.restore();
       try{var src=new ZXing.HTMLCanvasElementLuminanceSource(c),bm=new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(src));
-        var r=ZX.decodeWithState(bm);if(r&&r.getText()){var t=r.getText();if(RAF){rafaleCode(t);return;}if(navigator.vibrate)navigator.vibrate(80);try{var _mr=t.match(/[?&]r=([^&#]+)/),_nu=t.match(/^R-?(\d{1,4})$/i),_n=_mr?decodeURIComponent(_mr[1]).trim().toUpperCase():(_nu?'R-'+_nu[1].padStart(3,'0'):'');if(_n)OUVERT_CAM={n:_n,t:Date.now()};}catch(e){}fermerScanner().then(function(){traiterCode(t);});}
+        var r=ZX.decodeWithState(bm);if(r&&r.getText()){var t=r.getText();if(RAF){rafaleCode(t);return;}if(SCAN_CB){var _cb=SCAN_CB;SCAN_CB=null;if(navigator.vibrate)navigator.vibrate(80);fermerScanner().then(function(){_cb(t);});return;}if(navigator.vibrate)navigator.vibrate(80);try{var _mr=t.match(/[?&]r=([^&#]+)/),_nu=t.match(/^R-?(\d{1,4})$/i),_n=_mr?decodeURIComponent(_mr[1]).trim().toUpperCase():(_nu?'R-'+_nu[1].padStart(3,'0'):'');if(_n)OUVERT_CAM={n:_n,t:Date.now()};}catch(e){}fermerScanner().then(function(){traiterCode(t);});}
       }catch(e){}
     },120);
   }catch(e){fermerScanner();alert('Caméra impossible : '+(e.message||e)+'\n\nAutorisez la caméra pour ce site dans Safari (aA → Réglages du site web).');}
@@ -1164,7 +1164,16 @@ async function changerCamera(){
 async function fermerScanner(){$('scanFond').style.display='none';RAF=null;
   $('scanHaut').style.background='';$('scanHaut').innerHTML='Approchez le code-barres dans le cadre — dans n\'importe quel sens';$('scanBas').innerHTML='<button class="gros g" style="margin:0" onclick="fermerScanner()">Annuler</button>';if(BOUCLE){clearInterval(BOUCLE);BOUCLE=null;}if(FLUX){FLUX.getTracks().forEach(function(t){t.stop();});FLUX=null;}$('lecteur').innerHTML='';}
 /* ---------- Chargement EN RAFALE : la caméra reste ouverte, chaque chariot lu est chargé tout seul (bip + écran vert) ---------- */
-var RAF=null,RAF_AC=null;
+var RAF=null,RAF_AC=null,SCAN_CB=null;
+// 📷 Scanner un n° sans quitter la page en cours : le code lu remplit le champ de recherche « hsFiltre » au lieu d'ouvrir la fiche du chariot
+function scanVersFiltre(){
+  SCAN_CB=function(t){
+    var mr=t.match(/[?&]r=([^&#]+)/),nu=t.match(/R-?0*(\d{1,4})/i);
+    var num=mr?decodeURIComponent(mr[1]).trim().toUpperCase():(nu?nu[1]:'');
+    var fi=document.getElementById('hsFiltre');if(fi){fi.value=num;if(fi.oninput)fi.oninput();}
+  };
+  ouvrirScanner();
+}
 function bip(ok){try{var A=window.AudioContext||window.webkitAudioContext;if(!RAF_AC)RAF_AC=new A();var o=RAF_AC.createOscillator(),g=RAF_AC.createGain();
   o.frequency.value=ok?1400:260;o.type=ok?'sine':'square';g.gain.value=0.25;o.connect(g);g.connect(RAF_AC.destination);o.start();o.stop(RAF_AC.currentTime+(ok?0.12:0.45));}catch(e){}
   if(navigator.vibrate)navigator.vibrate(ok?80:[250,120,250]);}
