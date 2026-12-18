@@ -504,7 +504,7 @@ async function majHS(I){
           afficher('✓ '+esc(I.numero)+' remis en service');}catch(e){alert('Erreur : '+(e.message||e));}};
       c.insertAdjacentElement('afterend',b);}
     if(aRole('laveur')){var bl=document.createElement('button');bl.className='gros v';bl.textContent='✅ C\'est fait : rangé devant l\'atelier';
-      bl.onclick=async function(){try{await validerRangeMaintenance(I.numero);if(navigator.vibrate)navigator.vibrate(120);afficher('✅ '+esc(I.numero)+' : noté « rangé devant l\'atelier ». Benoît est prévenu.');}catch(e){alert('Erreur : '+(e.message||e));}};
+      bl.onclick=async function(){bl.disabled=true;var _av=bl.textContent;bl.textContent='⏳ Envoi…';try{await validerRangeMaintenance(I.numero);if(navigator.vibrate)navigator.vibrate(120);var ok=document.createElement('div');ok.className='carte ok';ok.style.textAlign='center';ok.innerHTML='<div style="font-size:20px;font-weight:800">✓ '+esc(I.numero)+' : rangé devant l\'atelier</div><div class="s">C\'est validé, Benoît est prévenu. Scannez le chariot suivant.</div>';bl.replaceWith(ok);}catch(e){bl.disabled=false;bl.textContent=_av;alert('Erreur : '+(e.message||e));}};
       c.insertAdjacentElement('afterend',bl);}
   }else{
     bouton('🔧 Chariot abîmé : le mettre hors service','g',async function(){
@@ -534,7 +534,7 @@ async function controleMaintenance(msg){
   var carteHs=function(x){
     var rg=x.range;
     var statut=rg?'<div style="color:#2e7d32;font-weight:700;margin-top:4px">✅ Rangé par '+esc(rg.par||'?')+' le '+esc(fmtQ(rg.quand))+'</div>':'<div style="color:#b26a00;font-weight:700;margin-top:4px">⏳ Pas encore rangé par le laveur</div>';
-    return '<div class="carte"><div style="font-size:19px;font-weight:800">'+esc(x.numero)+'</div>'+
+    return '<div class="carte" data-hs="'+esc(x.numero)+'"><div style="font-size:19px;font-weight:800">'+esc(x.numero)+'</div>'+
       (x.motif?'<div>« '+esc(x.motif)+' »</div>':'')+
       '<div class="s">En maintenance depuis le '+esc(fmtQ(x.depuis))+(x.par?' (signalé par '+esc(x.par)+')':'')+'</div>'+
       statut+
@@ -548,6 +548,7 @@ async function controleMaintenance(msg){
   var h=(msg?'<div class="carte ok">'+esc(msg)+'</div>':'')+'<div class="carte"><div style="font-size:20px;font-weight:800">🔧 Contrôle maintenance</div><div class="s">'+l.length+' chariot'+(l.length>1?'s':'')+' en maintenance — pointe Présent ou Absent.</div></div>';
   if(!l.length)h+='<div class="carte ok">Aucun chariot en maintenance. 👍</div>';
   if(l.length){
+    h+='<div class="carte"><input id="hsFiltre" placeholder="🔎 Chercher un n° (ex. 411)" autocapitalize="characters" style="width:100%;font-size:18px;padding:10px;border:2px solid #ccd;border-radius:10px;box-sizing:border-box"></div>';
     h+='<div class="carte" style="background:#e8f5ec;border:1px solid #2e7d32"><div style="font-size:18px;font-weight:800;color:#2e7d32">✅ À contrôler — rangés par le laveur ('+pretM.length+')</div><div class="s">Vides et devant l\'atelier.</div></div>';
     h+=pretM.length?pretM.map(carteHs).join(''):'<div class="carte s">Aucun pour l\'instant.</div>';
     h+='<div class="carte" style="background:#fff6e9;border:1px solid #b26a00"><div style="font-size:18px;font-weight:800;color:#b26a00">⏳ En attente — pas encore rangés ('+attenteM.length+')</div><div class="s">Encore pleins de linge.</div></div>';
@@ -555,6 +556,7 @@ async function controleMaintenance(msg){
   }
   h+='<button class="gros g" onclick="controleMaintenance()">🔄 Rafraîchir</button><button class="gros g" onclick="demanderNumero()">← Retour</button>';
   $('main').innerHTML=h;
+  (function(){var fi=$('hsFiltre');if(!fi)return;fi.oninput=function(){var q=fi.value.trim().toUpperCase().replace(/[^0-9A-Z]/g,'');$('main').querySelectorAll('[data-hs]').forEach(function(card){var n=card.getAttribute('data-hs').toUpperCase().replace(/[^0-9A-Z]/g,'');card.style.display=(!q||n.indexOf(q)>=0)?'':'none';});};})();
   function pointer(num,present){return sb.rpc('roll_pointage_maintenance',{p_numero:num,p_personne:MOI.id,p_code:MOI.code,p_present:present});}
   $('main').querySelectorAll('[data-pr]').forEach(function(b){b.onclick=async function(){
     var num=b.getAttribute('data-pr');b.disabled=true;
